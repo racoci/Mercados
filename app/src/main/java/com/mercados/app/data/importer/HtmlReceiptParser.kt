@@ -1,0 +1,272 @@
+package com.mercados.app.data.importer
+
+import org.jsoup.Jsoup
+import java.util.regex.Pattern
+
+object HtmlReceiptParser {
+
+    /**
+     * Parseia o HTML ou texto da consulta pública de NFC-e de São Paulo.
+     * @param html Conteúdo HTML ou texto extraído da página.
+     * @param fallbackAccessKey Chave de acesso extraída da URL caso não esteja explícita no texto.
+     */
+    fun parse(html: String, fallbackAccessKey: String? = null): ParsedNfce {
+        val doc = Jsoup.parse(html)
+        val isHtml = html.contains("<html", ignoreCase = true) || html.contains("<table", ignoreCase = true) || html.contains("<div", ignoreCase = true)
+        val plainText = if (isHtml) {
+            doc.select("br, p, tr, div, li, h1, h2, h3, h4, table").append("\n")
+            doc.text()
+        } else {
+            html
+        }
+        // 1. Chave de acesso (44 dígitos)
+        val extractedKey = extractAccessKey(html, plainText) ?: fallbackAccessKey.orEmpty()
+        val cleanKey = extractedKey.replace(Regex("[^0-9]"), "")
+
+        // 2. Emitente (CNPJ, Razão Social, Endereço)
+        val cnpjMatcher = Pattern.compile("""CNPJ:\s*([\d\./-]+)""").matcher(plainText)
+        val issuerTaxId = if (cnpjMatcher.find()) cnpjMatcher.group(1).trim() else ""
+
+        val issuerName = extractIssuerName(doc, plainText)
+        val issuerAddress = extractIssuerAddress(plainText, issuerTaxId)
+
+        // 3. Informações da Nota Fiscal
+        val number = extractPattern(plainText, """Número:\s*(\d+)""")
+        val series = extractPattern(plainText, """Série:\s*(\d+)""")
+        val issuedAt = extractPattern(plainText, """Emissão:\s*(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})""")
+        val protocol = extractPattern(plainText, """Protocolo de Autorização:\s*(\d+)""")
+        val emissionType = extractPattern(plainText, """(EMISSÃO\s+[A-Z]+)""")
+        val environment = extractPattern(plainText, """Ambiente de\s+([A-Za-zçãõ]+)""")
+        val xmlVersion = extractPattern(plainText, """Versão XML:\s*([\d\.]+)""")
+
+        // 4. Consumidor
+        val consumerTaxId = extractPattern(plainText, """CPF:\s*([\d\.-]+)""")
+        val consumerName = extractPattern(plainText, """Nome:\s*([^\n\r]+?)(?=\s*Informações|\s*Data/Hora|\$)""")
+
+        // 5. Itens da Nota
+        val items = extractItems(doc, plainText)
+
+        // 6. Totais e Pagamentos
+        val totalQtyStr = extractPattern(plainText, """Qtd\.\s*total\s*de\s*itens\s*:\s*(\d+)""")
+        val totalQty = totalQtyStr?.toIntOrNull() ?: items.size
+
+        val totalAmountStr = extractPattern(plainText, """Valor\s*a\s*pagar\s*R\$\s*:\s*([\d\.,]+)""")
+        val totalAmountMinor = parseCurrencyToMinor(totalAmountStr)
+
+        val totalTaxesStr = extractPattern(plainText, """Informação dos Tributos Totais Incidentes.*?R\$\s*([\d\.,]+)""")
+        val totalTaxesMinor = parseCurrencyToMinor(totalTaxesStr)
+
+        val federalTaxesStr = extractPattern(plainText, """Federais\s*R\$\s*([\d\.,]+)""")
+        val federalTaxesMinor = parseCurrencyToMinor(federalTaxesStr)
+
+        val stateTaxesStr = extractPattern(plainText, """Estaduais\s*R\$\s*([\d\.,]+)""")
+        val stateTaxesMinor = parseCurrencyToMinor(stateTaxesStr)
+
+        // Pagamento
+        val (paymentMethod, paymentAmountMinor) = extractPayment(plainText, totalAmountMinor)
+
+        return ParsedNfce(
+            accessKey = cleanKey,
+            series = series,
+            number = number,
+            issuedAt = issuedAt,
+            authorizedAt = null,
+            protocol = protocol,
+            emissionType = emissionType,
+            environment = environment,
+            xmlVersion = xmlVersion,
+            issuerName = issuerName,
+            issuerTaxId = issuerTaxId,
+            issuerAddress = issuerAddress,
+            consumerTaxId = consumerTaxId,
+            consumerName = consumerName?.trim(),
+            items = items,
+            totalQuantityItems = totalQty,
+            totalAmountMinor = totalAmountMinor,
+            totalTaxesMinor = totalTaxesMinor,
+            federalTaxesMinor = federalTaxesMinor,
+            stateTaxesMinor = stateTaxesMinor,
+            paymentMethod = paymentMethod,
+            paymentAmountMinor = paymentAmountMinor,
+            rawContent = html
+        )
+    }
+
+    private fun extractAccessKey(html: String, plainText: String): String? {
+        // Tenta achar 44 dígitos no texto
+        val keyMatcher = Pattern.compile("""Chave de acesso:\s*([\d\s]{44,60})""").matcher(plainText)
+        if (keyMatcher.find()) {
+            val key = keyMatcher.group(1).replace(Regex("[^0-9]"), "")
+            if (key.length == 44) return key
+        }
+
+        // Tenta achar qualquer sequência de 44 dígitos
+        val digitsMatcher = Pattern.compile("""\b(\d{44})\b""").matcher(html)
+        if (digitsMatcher.find()) {
+            return digitsMatcher.group(1)
+        }
+
+        // Procura no parâmetro p= do link
+        val urlParamMatcher = Pattern.compile("""p=([0-9]{44})""").matcher(html)
+        if (urlParamMatcher.find()) {
+            return urlParamMatcher.group(1)
+        }
+
+        return null
+    }
+
+    private fun extractIssuerName(doc: org.jsoup.nodes.Document, text: String): String {
+        // Seletor CSS padrão do portal SEFAZ SP
+        val topoElem = doc.select(".txtTopo, .topo, #conteudo h3, #conteudo .empresa").firstOrNull()
+        if (topoElem != null && topoElem.text().isNotBlank()) {
+            return topoElem.text().trim()
+        }
+
+        // Extrai a linha entre o cabeçalho auxiliar e o CNPJ
+        val docAuxPattern = Pattern.compile(
+            """DOCUMENTO AUXILIAR DA NOTA FISCAL DE CONSUMIDOR ELETRÔNICA\s+([^\n\r]+?)\s+CNPJ:""",
+            Pattern.CASE_INSENSITIVE
+        )
+        val matcher = docAuxPattern.matcher(text)
+        if (matcher.find()) {
+            return matcher.group(1).trim()
+        }
+
+        // Fallback: busca texto anterior ao primeiro CNPJ
+        val lines = text.split("\n", "\r").map { it.trim() }.filter { it.isNotBlank() }
+        for (i in lines.indices) {
+            if (lines[i].contains("CNPJ:", ignoreCase = true) && i > 0) {
+                val candidate = lines[i - 1]
+                if (!candidate.contains("DOCUMENTO AUXILIAR", ignoreCase = true)) {
+                    return candidate
+                }
+            }
+        }
+        return "Estabelecimento Comercial"
+    }
+
+    private fun extractIssuerAddress(text: String, taxId: String): String? {
+        val lines = text.split("\n", "\r").map { it.trim() }.filter { it.isNotBlank() }
+        for (i in lines.indices) {
+            if (lines[i].contains("CNPJ:", ignoreCase = true) && i + 1 < lines.size) {
+                val nextLine = lines[i + 1]
+                if (!nextLine.contains("Código:", ignoreCase = true)) {
+                    return nextLine
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractItems(doc: org.jsoup.nodes.Document, plainText: String): List<ParsedItem> {
+        val items = mutableListOf<ParsedItem>()
+
+        // 1. Tentar extração via seletores CSS específicos caso existam na página (ex: linhas de tabela com id tabResult)
+        val rows = doc.select("#tabResult tr, table.tableItems tr")
+        if (rows.size > 1) {
+            var itemIndex = 1
+            for (row in rows) {
+                val nameElem = row.select(".txtTit, .item-nome").firstOrNull()
+                val codeElem = row.select(".RCod, .item-codigo").firstOrNull()
+                val qtyElem = row.select(".RQtde, .item-qtde").firstOrNull()
+                val unitElem = row.select(".RUN, .item-unidade").firstOrNull()
+                val priceElem = row.select(".RvlUnit, .item-preco").firstOrNull()
+                val totalElem = row.select(".valor, .item-total").firstOrNull()
+
+                if (nameElem != null && totalElem != null) {
+                    val code = codeElem?.text()?.replace(Regex("[^0-9a-zA-Z]"), "")
+                    items.add(
+                        ParsedItem(
+                            itemNumber = itemIndex++,
+                            code = code,
+                            name = nameElem.text().trim(),
+                            quantity = cleanDecimal(qtyElem?.text() ?: "1"),
+                            unit = unitElem?.text()?.trim() ?: "UN",
+                            unitPrice = cleanDecimal(priceElem?.text() ?: "0"),
+                            totalAmountMinor = parseCurrencyToMinor(totalElem.text())
+                        )
+                    )
+                }
+            }
+            if (items.isNotEmpty()) return items
+        }
+
+        // 2. Extração via Regex no texto do documento (formato clássico da SEFAZ SP colado pelo usuário)
+        // Exemplo:
+        // CAMOMILA NACIONAL (Código: 137 )
+        // Qtde.:0,074   UN: KG   Vl. Unit.:   99    Vl. Total
+        // 7,33
+        val itemPattern = Pattern.compile(
+            """([^\n\r]+?)\s*\(Código:\s*([^\)]+?)\s*\)\s*Qtde\.:\s*([\d\.,]+)\s+UN:\s*([A-Za-z0-9]+)\s+Vl\.\s*Unit\.:\s*([\d\.,]+)\s+Vl\.\s*Total\s*([\d\.,]+)""",
+            Pattern.CASE_INSENSITIVE
+        )
+
+        val matcher = itemPattern.matcher(plainText)
+        var itemNum = 1
+        while (matcher.find()) {
+            val rawName = matcher.group(1).trim()
+            val name = rawName.split("\n", "\r")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .lastOrNull() ?: rawName
+
+            val code = matcher.group(2).trim()
+            val qty = matcher.group(3).trim()
+            val unit = matcher.group(4).trim().uppercase()
+            val unitPrice = matcher.group(5).trim()
+            val total = matcher.group(6).trim()
+            items.add(
+                ParsedItem(
+                    itemNumber = itemNum++,
+                    code = code,
+                    name = name,
+                    quantity = cleanDecimal(qty),
+                    unit = unit,
+                    unitPrice = cleanDecimal(unitPrice),
+                    totalAmountMinor = parseCurrencyToMinor(total)
+                )
+            )
+        }
+
+        return items
+    }
+
+    private fun extractPayment(plainText: String, totalMinor: Long?): Pair<String?, Long?> {
+        val pattern = Pattern.compile(
+            """Forma de pagamento:\s*Valor pago R\$:\s*([A-Za-zÀ-ÖØ-öø-ÿ\s]+?)\s*([\d\.,]+)"""
+        )
+        val matcher = pattern.matcher(plainText)
+        if (matcher.find()) {
+            val method = matcher.group(1).trim()
+            val amount = parseCurrencyToMinor(matcher.group(2))
+            return Pair(method, amount)
+        }
+        return Pair("Não especificado", totalMinor)
+    }
+
+    private fun extractPattern(text: String, regex: String): String? {
+        val matcher = Pattern.compile(regex).matcher(text)
+        return if (matcher.find()) matcher.group(1).trim() else null
+    }
+
+    fun parseCurrencyToMinor(valueStr: String?): Long? {
+        if (valueStr == null) return null
+        val cleaned = valueStr.trim()
+            .replace("R$", "")
+            .replace(" ", "")
+            .replace(".", "")
+            .replace(",", ".")
+        return try {
+            val doubleVal = cleaned.toDouble()
+            Math.round(doubleVal * 100.0)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun cleanDecimal(valueStr: String): String {
+        return valueStr.trim()
+            .replace(" ", "")
+            .replace(",", ".")
+    }
+}
