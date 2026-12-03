@@ -177,4 +177,27 @@ class RealReceiptsRegressionTest {
         assertEquals(18387L, parsed.totalAmountMinor)
         assertEquals(9, parsed.items.size)
     }
+
+    @Test
+    fun `test full tabbed view extraction with NCM CFOP CEST and GTIN`() {
+        val html = loadFixture("nfce_sp_abas_completas_exemplo.html")
+        val parsed = HtmlReceiptParser.parse(html)
+
+        assertEquals("35261143460336000905653180000481631000886043", parsed.accessKey)
+        assertEquals("48163", parsed.number)
+        assertEquals("318", parsed.series)
+        assertEquals("13526007878332253", parsed.protocol)
+        assertEquals(1, parsed.items.size)
+
+        val item = parsed.items[0]
+        assertEquals("LEITE FERM YAKULT MOR", item.name)
+        assertEquals("748988", item.code)
+        assertEquals("04039000", item.ncm)
+        assertEquals("1702100", item.cest)
+        assertEquals("5405", item.cfop)
+        assertEquals("7891156076260", item.gtin)
+        assertEquals("1.0000", item.quantity)
+        assertEquals("UN", item.unit)
+        assertEquals(1256L, item.totalAmountMinor)
+    }
 }

@@ -36,6 +36,14 @@ data class ParsedNfce(
     val rawContent: String
 )
 
+data class ParsedTax(
+    val taxType: String,
+    val taxSituationCode: String? = null,
+    val baseAmountMinor: Long? = null,
+    val rate: String? = null,
+    val amountMinor: Long? = null
+)
+
 data class ParsedItem(
     val itemNumber: Int,
     val code: String?,
@@ -43,5 +51,10 @@ data class ParsedItem(
     val quantity: String,
     val unit: String?,
     val unitPrice: String?,
-    val totalAmountMinor: Long?
+    val totalAmountMinor: Long?,
+    val gtin: String? = null,
+    val ncm: String? = null,
+    val cfop: String? = null,
+    val cest: String? = null,
+    val taxes: List<ParsedTax> = emptyList()
 )

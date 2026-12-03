@@ -210,15 +210,15 @@ data class ItemTaxEntity(
     val receiptItemId: Long,
 
     val taxType: String,         // ICMS, IPI, PIS, COFINS, TRIBUTOS_LEI_12741
-    val taxSituationCode: String?,
-    val originCode: String?,
+    val taxSituationCode: String? = null,
+    val originCode: String? = null,
 
-    val baseAmountMinor: Long?,
-    val rate: String?,
-    val amountMinor: Long?,
+    val baseAmountMinor: Long? = null,
+    val rate: String? = null,
+    val amountMinor: Long? = null,
 
-    val benefitCode: String?,
-    val additionalData: String?
+    val benefitCode: String? = null,
+    val additionalData: String? = null
 )
 
 @Entity(

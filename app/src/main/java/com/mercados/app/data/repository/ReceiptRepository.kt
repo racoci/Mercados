@@ -63,6 +63,21 @@ class ReceiptRepository(
         )
     }
 
+    /**
+     * Enriquece uma nota fiscal existente com os dados de abas completas (NCM, CFOP, CEST, GTIN).
+     */
+    suspend fun enrichReceiptWithHtml(receiptId: Long, fullHtml: String): Long = withContext(Dispatchers.IO) {
+        val existing = receiptDao.getById(receiptId) ?: error("Nota não encontrada: id $receiptId")
+        val parsed = HtmlReceiptParser.parse(fullHtml, fallbackAccessKey = existing.accessKey)
+        ReceiptProcessor.processAndSave(
+            database = database,
+            parsed = parsed,
+            sourceType = "TABBED_AUTOMATION",
+            sourceUrl = existing.sourceUrl,
+            context = context
+        )
+    }
+
     suspend fun deleteReceipt(receiptId: Long) = withContext(Dispatchers.IO) {
         receiptDao.deleteReceiptItemsByReceiptId(receiptId)
         receiptDao.deleteReceiptById(receiptId)

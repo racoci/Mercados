@@ -207,10 +207,10 @@ object ReceiptProcessor {
                         storeId = store.id,
                         sourceCode = item.code,
                         sourceName = item.name,
-                        sourceGtin = null,
-                        sourceNcm = null,
-                        sourceCfop = null,
-                        sourceCest = null,
+                        sourceGtin = item.gtin,
+                        sourceNcm = item.ncm,
+                        sourceCfop = item.cfop,
+                        sourceCest = item.cest,
                         quantity = item.quantity,
                         commercialUnit = item.unit,
                         taxableQuantity = item.quantity,
@@ -227,6 +227,22 @@ object ReceiptProcessor {
                         itemNotes = null
                     )
                 )
+
+                // Persistir tributos discriminados do item se disponíveis
+                if (item.taxes.isNotEmpty()) {
+                    val taxEntities = item.taxes.map { tax ->
+                        ItemTaxEntity(
+                            receiptItemId = receiptItemId,
+                            taxType = tax.taxType,
+                            taxSituationCode = tax.taxSituationCode,
+                            originCode = null,
+                            baseAmountMinor = tax.baseAmountMinor,
+                            rate = tax.rate,
+                            amountMinor = tax.amountMinor
+                        )
+                    }
+                    receiptDao.insertItemTaxes(taxEntities)
+                }
 
                 // Calcular observação analítica de preço por unidade-base em micros
                 val pricePerBaseMicros = if (item.totalAmountMinor != null) {

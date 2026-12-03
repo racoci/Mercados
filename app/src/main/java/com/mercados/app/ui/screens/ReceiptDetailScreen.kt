@@ -151,7 +151,17 @@ fun ReceiptDetailScreen(
                 // Conteúdo de Cada Aba
                 when (selectedTab) {
                     0 -> TabItemsAndPurchase(item = item)
-                    1 -> TabFiscalAudit(item = item, context = context)
+                    1 -> TabFiscalAudit(
+                        item = item,
+                        context = context,
+                        receiptId = receiptId,
+                        repository = repository,
+                        onReload = {
+                            coroutineScope.launch {
+                                receiptDetail = repository.getReceiptDetails(receiptId)
+                            }
+                        }
+                    )
                     2 -> TabSavedHtmlViewer(item = item, context = context)
                 }
             }
@@ -418,6 +428,50 @@ private fun EnhancedReceiptItemCard(item: ReceiptItemEntity) {
                         )
                     }
                 }
+                // Chips de NCM, CFOP, EAN quando enriquecidos
+                if (!item.sourceNcm.isNullOrBlank() || !item.sourceGtin.isNullOrBlank() || !item.sourceCfop.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!item.sourceNcm.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = "NCM ${item.sourceNcm}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (!item.sourceGtin.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = "EAN ${item.sourceGtin}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (!item.sourceCfop.isNullOrBlank()) {
+                            Text(
+                                text = "CFOP ${item.sourceCfop}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.width(8.dp))
@@ -437,12 +491,87 @@ private fun EnhancedReceiptItemCard(item: ReceiptItemEntity) {
 // ABA 1: DADOS FISCAIS & AUDITORIA
 // ---------------------------------------------------------------------------
 @Composable
-private fun TabFiscalAudit(item: ReceiptWithDetails, context: Context) {
+private fun TabFiscalAudit(
+    item: ReceiptWithDetails,
+    context: Context,
+    receiptId: Long,
+    repository: ReceiptRepository,
+    onReload: () -> Unit
+) {
+    var isAutomating by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Card de Enriquecimento Automatizado de Abas
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Enriquecimento de Abas (NCM, CFOP, EAN)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Automatiza a consulta em abas da SEFAZ para capturar o Código EAN global, NCM, CFOP e detalhamento tributário de cada produto.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            val targetUrl = item.receipt.sourceUrl ?: item.importSource?.originalUrl
+                            if (targetUrl.isNullOrBlank()) {
+                                Toast.makeText(context, "URL de origem não disponível para esta nota.", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isAutomating = true
+                            coroutineScope.launch {
+                                when (val result = com.mercados.app.data.importer.TabbedNfceAutomationManager.fetchTabbedHtml(context, targetUrl)) {
+                                    is com.mercados.app.data.importer.AutomationResult.Success -> {
+                                        repository.enrichReceiptWithHtml(receiptId, result.fullHtml)
+                                        onReload()
+                                        Toast.makeText(context, "Nota enriquecida com sucesso com dados das abas!", Toast.LENGTH_LONG).show()
+                                    }
+                                    is com.mercados.app.data.importer.AutomationResult.RequiresCaptcha -> {
+                                        Toast.makeText(context, "Desafio CAPTCHA detectado na SEFAZ. Abra a nota pelo navegador.", Toast.LENGTH_LONG).show()
+                                    }
+                                    is com.mercados.app.data.importer.AutomationResult.Error -> {
+                                        Toast.makeText(context, "Erro na automação: ${result.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                                isAutomating = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isAutomating
+                    ) {
+                        if (isAutomating) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Consultando Abas na SEFAZ...")
+                        } else {
+                            Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Obter Dados Completos em Abas")
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Chave de Acesso Oficial (44 dígitos)
         item {
             Card(

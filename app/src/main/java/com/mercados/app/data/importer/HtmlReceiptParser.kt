@@ -31,8 +31,9 @@ object HtmlReceiptParser {
         val issuerAddress = extractIssuerAddress(plainText, issuerTaxId)
 
         // 3. Informações da Nota Fiscal
-        val number = extractPattern(plainText, """Número:\s*(\d+)""")
-        val series = extractPattern(plainText, """Série:\s*(\d+)""")
+        val numberStr = extractPattern(plainText, """Número(?:\s*NFC-e)?[:\s]+([\d\.]+)""")
+        val number = numberStr?.replace(".", "")?.trim()?.trimStart('0')?.ifBlank { "0" }
+        val series = extractPattern(plainText, """Série[:\s]+(\d+)""")
         val issuedAt = extractPattern(plainText, """Emissão:\s*(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})""")
         // Protocolo e data de autorização
         val protocolStr = doc.select("strong:contains(Protocolo de Autorização)").firstOrNull()?.parent()?.text() ?: plainText
@@ -180,8 +181,13 @@ object HtmlReceiptParser {
     private fun extractItems(doc: org.jsoup.nodes.Document, plainText: String): List<ParsedItem> {
         val items = mutableListOf<ParsedItem>()
 
-        // 1. Tentar extração via seletores CSS específicos caso existam na página (ex: linhas de tabela com id tabResult)
-        // 1. Tentar extração via seletores CSS específicos da página oficial da SEFAZ SP
+        // 0. Tentar extração da visualização completa em abas (NFe Abas Completas - ConsultaPublica.aspx)
+        val tabItems = extractItemsFromFullTabs(doc)
+        if (tabItems.isNotEmpty()) {
+            return tabItems
+        }
+
+        // 1. Tentar extração via seletores CSS específicos da página oficial da SEFAZ SP (Consulta Resumida)
         val rows = doc.select("#tabResult tr, table.tableItems tr")
         if (rows.isNotEmpty()) {
             var itemIndex = 1
@@ -211,6 +217,19 @@ object HtmlReceiptParser {
                     val rawPrice = priceElem?.text().orEmpty()
                     val cleanPrice = rawPrice.replace(Regex("""Vl\.\s*Unit\.:?""", RegexOption.IGNORE_CASE), "").trim()
 
+                    // Extração de dados da visualização em abas detalhadas
+                    val ncmElem = row.select(".ncm, span:contains(NCM)").firstOrNull()
+                    val ncm = ncmElem?.text()?.replace(Regex("[^0-9]"), "")?.takeIf { it.isNotBlank() }
+
+                    val cfopElem = row.select(".cfop, span:contains(CFOP)").firstOrNull()
+                    val cfop = cfopElem?.text()?.replace(Regex("[^0-9]"), "")?.takeIf { it.isNotBlank() }
+
+                    val gtinElem = row.select(".ean, .cEAN, span:contains(EAN), span:contains(GTIN)").firstOrNull()
+                    val gtin = gtinElem?.text()?.replace(Regex("[^0-9]"), "")?.takeIf { it.isNotBlank() && it != "SEM GTIN" }
+
+                    val cestElem = row.select(".cest, span:contains(CEST)").firstOrNull()
+                    val cest = cestElem?.text()?.replace(Regex("[^0-9]"), "")?.takeIf { it.isNotBlank() }
+
                     items.add(
                         ParsedItem(
                             itemNumber = itemIndex++,
@@ -219,7 +238,11 @@ object HtmlReceiptParser {
                             quantity = cleanDecimal(if (cleanQty.isNotBlank()) cleanQty else "1"),
                             unit = if (cleanUnit.isNotBlank()) cleanUnit else "UN",
                             unitPrice = cleanDecimal(if (cleanPrice.isNotBlank()) cleanPrice else "0"),
-                            totalAmountMinor = parseCurrencyToMinor(totalElem.text())
+                            totalAmountMinor = parseCurrencyToMinor(totalElem.text()),
+                            gtin = gtin,
+                            ncm = ncm,
+                            cfop = cfop,
+                            cest = cest
                         )
                     )
                 }
@@ -274,6 +297,80 @@ object HtmlReceiptParser {
             )
         }
 
+        return items
+    }
+
+    private fun extractItemsFromFullTabs(doc: org.jsoup.nodes.Document): List<ParsedItem> {
+        val items = mutableListOf<ParsedItem>()
+        val prodContainer = doc.select("#Prod, #Conteudo_pnlNFe_tabProdServ, #Conteudo_pnlNFe_body").firstOrNull() ?: return items
+
+        // Localiza as tabelas ou blocos de produtos na aba de Produtos
+        val itemBlocks = prodContainer.select("tr[id*='Item'], table.tabela_prod tr, fieldset:has(legend:contains(DADOS DOS PRODUTOS)), tr:has(span:contains(Código do Produto))")
+
+        if (itemBlocks.isEmpty()) {
+            // Tenta busca por seções de produto baseadas em tabelas com colunas de Descrição
+            val rows = prodContainer.select("table tr:has(td)")
+            var num = 1
+            for (row in rows) {
+                val tds = row.select("td")
+                if (tds.size >= 5) {
+                    val name = tds[1].text().trim()
+                    val qty = cleanDecimal(tds[2].text().trim())
+                    val unit = tds[3].text().trim().uppercase()
+                    val total = parseCurrencyToMinor(tds[4].text().trim())
+                    if (name.isNotBlank() && total != null && total > 0) {
+                        items.add(
+                            ParsedItem(
+                                itemNumber = num++,
+                                code = null,
+                                name = name,
+                                quantity = qty,
+                                unit = unit,
+                                unitPrice = cleanDecimal(tds.getOrNull(5)?.text() ?: "0"),
+                                totalAmountMinor = total
+                            )
+                        )
+                    }
+                }
+            }
+            if (items.isNotEmpty()) return items
+        }
+
+        var itemIndex = 1
+        for (block in itemBlocks) {
+            val blockText = block.text()
+            val nameMatch = Regex("""(?:Descrição|Produto)[:\s]+([^\n\r]+?)(?=\s*Qtd|\s*Código|$)""", RegexOption.IGNORE_CASE).find(blockText)
+            val name = nameMatch?.groupValues?.get(1)?.trim() ?: block.select(".txtTit, .prod-nome").text().trim()
+
+            if (name.isNotBlank()) {
+                val code = Regex("""Código do Produto[:\s]+([^\s]+)""").find(blockText)?.groupValues?.get(1)
+                val ncm = Regex("""Código NCM[:\s]+(\d{8})""").find(blockText)?.groupValues?.get(1)
+                val cest = Regex("""Código CEST[:\s]+(\d{7})""").find(blockText)?.groupValues?.get(1)
+                val cfop = Regex("""CFOP[:\s]+(\d{4})""").find(blockText)?.groupValues?.get(1)
+                val gtin = Regex("""Código EAN Comercial[:\s]+([0-9]{8,14})""").find(blockText)?.groupValues?.get(1)
+                val qty = Regex("""Quantidade Comercial[:\s]+([\d\.,]+)""").find(blockText)?.groupValues?.get(1) ?: "1"
+                val unit = Regex("""Unidade Comercial[:\s]+([A-Za-z0-9]+)""").find(blockText)?.groupValues?.get(1) ?: "UN"
+                val price = Regex("""Valor unitário de comercialização[:\s]+([\d\.,]+)""").find(blockText)?.groupValues?.get(1) ?: "0"
+                val totalMatch = Regex("""Valor\(R\$\)[:\s]+([\d\.,]+)""").find(blockText)
+                val totalMinor = parseCurrencyToMinor(totalMatch?.groupValues?.get(1))
+
+                items.add(
+                    ParsedItem(
+                        itemNumber = itemIndex++,
+                        code = code,
+                        name = name,
+                        quantity = cleanDecimal(qty),
+                        unit = unit.uppercase(),
+                        unitPrice = cleanDecimal(price),
+                        totalAmountMinor = totalMinor,
+                        gtin = gtin,
+                        ncm = ncm,
+                        cfop = cfop,
+                        cest = cest
+                    )
+                )
+            }
+        }
         return items
     }
 
