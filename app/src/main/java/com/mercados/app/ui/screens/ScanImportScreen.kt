@@ -1,5 +1,7 @@
 package com.mercados.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -15,8 +18,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.mercados.app.ui.components.CameraQrScanner
 import com.mercados.app.ui.viewmodel.ImportUiState
 import com.mercados.app.ui.viewmodel.ScanImportViewModel
 
@@ -87,10 +93,34 @@ fun ScanImportScreen(
     viewModel: ScanImportViewModel,
     onReceiptImported: (Long) -> Unit
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     var inputUrl by remember { mutableStateOf("") }
     var inputText by remember { mutableStateOf("") }
-    var selectedTab by remember { mutableStateOf(0) } // 0: Fotos/Lote e URL, 1: Texto/HTML
+    var selectedTab by remember { mutableStateOf(0) } // 0: Câmera e Fotos, 1: Texto/HTML
+    var isCameraOpen by remember { mutableStateOf(false) }
+
+    // Launcher de permissão de câmera
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            isCameraOpen = true
+        }
+    }
+
+    fun startCameraScan() {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasPermission) {
+            isCameraOpen = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
 
     // Launcher compatível com Android antigo e novo (SAF - GetMultipleContents)
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -101,6 +131,19 @@ fun ScanImportScreen(
         }
     }
 
+    // Se a câmera estiver aberta, exibe o scanner em tela cheia
+    if (isCameraOpen) {
+        CameraQrScanner(
+            onQrCodeScanned = { qrText ->
+                isCameraOpen = false
+                viewModel.importFromUrl(qrText)
+            },
+            onClose = {
+                isCameraOpen = false
+            }
+        )
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -241,7 +284,43 @@ fun ScanImportScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             if (selectedTab == 0) {
-                // Seção 1: Extração em lote de fotos anteriores
+                // Seção 1: Escaneamento ao vivo pela câmera
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Ler QR Code com a Câmera",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Abra a câmera e aponte para o QR Code da nota fiscal eletrônica para ler e extrair os dados em tempo real.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { startCameraScan() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Abrir Câmera")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Seção 2: Extração em lote de fotos anteriores
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)

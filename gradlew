@@ -1,4 +1,7 @@
 #!/bin/sh
+if [ -d "/usr/lib/jvm/java-17-openjdk-amd64" ]; then
+    export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+fi
 
 #
 # Copyright © 2015-2021 the original authors.
