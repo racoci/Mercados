@@ -34,15 +34,33 @@ object HtmlReceiptParser {
         val number = extractPattern(plainText, """Número:\s*(\d+)""")
         val series = extractPattern(plainText, """Série:\s*(\d+)""")
         val issuedAt = extractPattern(plainText, """Emissão:\s*(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})""")
-        val protocol = extractPattern(plainText, """Protocolo de Autorização:\s*(\d+)""")
+        // Protocolo e data de autorização
+        val protocolStr = doc.select("strong:contains(Protocolo de Autorização)").firstOrNull()?.parent()?.text() ?: plainText
+        val protocolMatch = Regex("""Protocolo de Autorização:\s*(\d+)""").find(protocolStr)
+        val protocol = protocolMatch?.groupValues?.get(1) ?: extractPattern(plainText, """Protocolo de Autorização:\s*(\d+)""")
+        val authMatch = Regex("""Protocolo de Autorização:\s*\d+\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})""").find(protocolStr)
+        val authorizedAt = authMatch?.groupValues?.get(1)
+
+        // Informações adicionais de interesse do fisco / contribuinte
+        val infoElem = doc.select("h4:contains(Informações de interesse) ~ ul li, h4:contains(Informações de interesse) ~ p").firstOrNull()
+        val additionalInfo = infoElem?.text()?.trim()?.ifBlank { null }
+            ?: extractPattern(plainText, """Informações de interesse do (?:fisco|contribuinte)[:\s]+([^\n\r<]+?)(?=\s*Data/Hora|\$)""")?.trim()?.ifBlank { null }
+
         val emissionType = extractPattern(plainText, """(EMISSÃO\s+[A-Z]+)""")
         val environment = extractPattern(plainText, """Ambiente de\s+([A-Za-zçãõ]+)""")
         val xmlVersion = extractPattern(plainText, """Versão XML:\s*([\d\.]+)""")
 
-        // 4. Consumidor
-        val consumerTaxId = extractPattern(plainText, """CPF:\s*([\d\.-]+)""")
-        val consumerName = extractPattern(plainText, """Nome:\s*([^\n\r]+?)(?=\s*Informações|\s*Data/Hora|\$)""")
+        // 4. Consumidor (extração precisa do DOM com fallback)
+        val cpfElem = doc.select("strong:contains(CPF:)").firstOrNull()?.parent()
+        val consumerTaxId = (cpfElem?.text()?.replace(Regex("""CPF:\s*""", RegexOption.IGNORE_CASE), "")?.trim()?.ifBlank { null })
+            ?: extractPattern(plainText, """CPF:\s*([\d\.-]+)""")
 
+        val nomeElem = doc.select("strong:contains(Nome:)").firstOrNull()?.parent()
+        val rawConsumerName = (nomeElem?.text()?.replace(Regex("""Nome:\s*""", RegexOption.IGNORE_CASE), "")?.trim()?.ifBlank { null })
+            ?: extractPattern(plainText, """Nome:\s*([^\n\r]+?)(?=\s*Informações|\s*Data/Hora|\$)""")
+        val consumerName = rawConsumerName?.takeIf {
+            it.isNotBlank() && !it.startsWith("Informações", ignoreCase = true)
+        }?.trim()
         // 5. Itens da Nota
         val items = extractItems(doc, plainText)
 
@@ -70,7 +88,7 @@ object HtmlReceiptParser {
             series = series,
             number = number,
             issuedAt = issuedAt,
-            authorizedAt = null,
+            authorizedAt = authorizedAt,
             protocol = protocol,
             emissionType = emissionType,
             environment = environment,
@@ -88,6 +106,7 @@ object HtmlReceiptParser {
             stateTaxesMinor = stateTaxesMinor,
             paymentMethod = paymentMethod,
             paymentAmountMinor = paymentAmountMinor,
+            additionalInfo = additionalInfo?.trim(),
             rawContent = html
         )
     }

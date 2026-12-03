@@ -32,7 +32,7 @@ data class ParsedNfce(
 
     val paymentMethod: String?,
     val paymentAmountMinor: Long?,
-
+    val additionalInfo: String? = null,
     val rawContent: String
 )
 
