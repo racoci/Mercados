@@ -806,6 +806,12 @@ private fun TabFiscalAudit(
                                             userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                                             loadWithOverviewMode = true
                                             useWideViewPort = true
+                                            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                                                androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
+                                                    this,
+                                                    emptySet()
+                                                )
+                                            }
                                         }
 
                                         addJavascriptInterface(object {
