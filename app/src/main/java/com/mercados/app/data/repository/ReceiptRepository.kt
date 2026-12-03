@@ -78,6 +78,10 @@ class ReceiptRepository(
         )
     }
 
+    suspend fun getItemTaxesForReceipt(receiptId: Long): List<com.mercados.app.data.entity.fiscal.ItemTaxEntity> = withContext(Dispatchers.IO) {
+        receiptDao.getTaxesByReceiptId(receiptId)
+    }
+
     suspend fun deleteReceipt(receiptId: Long) = withContext(Dispatchers.IO) {
         receiptDao.deleteReceiptItemsByReceiptId(receiptId)
         receiptDao.deleteReceiptById(receiptId)

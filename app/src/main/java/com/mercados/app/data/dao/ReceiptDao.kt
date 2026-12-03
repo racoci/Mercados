@@ -95,6 +95,9 @@ interface ReceiptDao {
 
     @Query("SELECT * FROM receipt_item WHERE receiptId = :receiptId ORDER BY itemNumber ASC")
     suspend fun getItemsByReceiptId(receiptId: Long): List<ReceiptItemEntity>
+    @Query("SELECT * FROM item_tax WHERE receiptItemId IN (SELECT id FROM receipt_item WHERE receiptId = :receiptId)")
+    suspend fun getTaxesByReceiptId(receiptId: Long): List<ItemTaxEntity>
+
 
     @Query("SELECT COUNT(*) FROM receipt")
     fun getReceiptCount(): Flow<Int>
