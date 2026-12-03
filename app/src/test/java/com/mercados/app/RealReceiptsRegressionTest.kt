@@ -116,4 +116,65 @@ class RealReceiptsRegressionTest {
         assertEquals("12.56", yakult.unitPrice)
         assertEquals(1256L, yakult.totalAmountMinor)
     }
+
+    // --- Testes específicos cobrindo as 3 URLs solicitadas pelo usuário ---
+
+    @Test
+    fun `test URL 1 - Daolio 48140`() {
+        val url = "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261143460336000905653180000481401000885816|2|1|1|5b7f5a0058b2e9ab9fbcee8677d92950f356fd73"
+        val key = com.mercados.app.data.importer.QrCodeHelper.extractAccessKey(url)
+        assertEquals("35261143460336000905653180000481401000885816", key)
+
+        val html = loadFixture("nfce_sp_48140.html")
+        val parsed = HtmlReceiptParser.parse(html, fallbackAccessKey = key)
+
+        assertEquals("35261143460336000905653180000481401000885816", parsed.accessKey)
+        assertEquals("48140", parsed.number)
+        assertEquals("318", parsed.series)
+        assertEquals("13526007875282748", parsed.protocol)
+        assertEquals("J L DAOLIO & CIA LTDA", parsed.issuerName)
+        assertEquals("43.460.336/0009-05", parsed.issuerTaxId)
+        assertEquals(3985L, parsed.totalAmountMinor)
+        assertEquals(6, parsed.items.size)
+    }
+
+    @Test
+    fun `test URL 2 - Daolio 48163`() {
+        val url = "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261143460336000905653180000481631000886043|2|1|1|f509bcca65c359f232e7a2c5f0aeb15cb739d154"
+        val key = com.mercados.app.data.importer.QrCodeHelper.extractAccessKey(url)
+        assertEquals("35261143460336000905653180000481631000886043", key)
+
+        val html = loadFixture("nfce_sp_48163.html")
+        val parsed = HtmlReceiptParser.parse(html, fallbackAccessKey = key)
+
+        assertEquals("35261143460336000905653180000481631000886043", parsed.accessKey)
+        assertEquals("48163", parsed.number)
+        assertEquals("318", parsed.series)
+        assertEquals("13526007878332253", parsed.protocol)
+        assertEquals("J L DAOLIO & CIA LTDA", parsed.issuerName)
+        assertEquals("43.460.336/0009-05", parsed.issuerTaxId)
+        assertEquals(1256L, parsed.totalAmountMinor)
+        assertEquals(1, parsed.items.size)
+        assertEquals("LEITE FERM YAKULT MOR", parsed.items[0].name)
+        assertEquals("748988", parsed.items[0].code)
+    }
+
+    @Test
+    fun `test URL 3 - Vitalle 75081`() {
+        val url = "https://www.nfce.fazenda.sp.gov.br/qrcode?p=35261248124369000132650010000750811937839314|3|1"
+        val key = com.mercados.app.data.importer.QrCodeHelper.extractAccessKey(url)
+        assertEquals("35261248124369000132650010000750811937839314", key)
+
+        val html = loadFixture("nfce_sp_75081.html")
+        val parsed = HtmlReceiptParser.parse(html, fallbackAccessKey = key)
+
+        assertEquals("35261248124369000132650010000750811937839314", parsed.accessKey)
+        assertEquals("75081", parsed.number)
+        assertEquals("1", parsed.series)
+        assertEquals("13526008333429232", parsed.protocol)
+        assertEquals("VITALLE EMPORIO NATURAL LTDA", parsed.issuerName)
+        assertEquals("48.124.369/0001-32", parsed.issuerTaxId)
+        assertEquals(18387L, parsed.totalAmountMinor)
+        assertEquals(9, parsed.items.size)
+    }
 }
