@@ -22,7 +22,8 @@ object ReceiptProcessor {
         database: AppDatabase,
         parsed: ParsedNfce,
         sourceType: String = "QR_URL",
-        sourceUrl: String? = null
+        sourceUrl: String? = null,
+        context: android.content.Context? = null
     ): Long {
         val receiptDao = database.receiptDao()
         val storeDao = database.storeDao()
@@ -40,12 +41,27 @@ object ReceiptProcessor {
         val nowIso = Instant.now().toString()
         val contentSha256 = sha256(parsed.rawContent)
 
+        // Salvar HTML fisicamente no armazenamento do usuário
+        val savedFile = if (context != null && parsed.rawContent.isNotBlank()) {
+            try {
+                com.mercados.app.data.storage.HtmlStorageManager.saveHtmlToFile(
+                    context = context,
+                    accessKey = parsed.accessKey,
+                    number = parsed.number,
+                    htmlContent = parsed.rawContent
+                )
+            } catch (e: Exception) {
+                null
+            }
+        } else null
+        val savedHtmlPath = savedFile?.absolutePath
+
         return database.withTransaction {
             // 2. Raw Document & Import Source
             val rawDocId = receiptDao.insertRawDocument(
                 RawDocumentEntity(
                     mediaType = "text/html",
-                    storageUri = sourceUrl,
+                    storageUri = savedHtmlPath ?: sourceUrl,
                     sha256 = contentSha256,
                     rawContent = parsed.rawContent,
                     capturedAt = nowIso,
@@ -53,7 +69,6 @@ object ReceiptProcessor {
                     encrypted = false
                 )
             )
-
             val sourceId = receiptDao.insertImportSource(
                 ImportSourceEntity(
                     sourceType = sourceType,
@@ -133,6 +148,8 @@ object ReceiptProcessor {
                 currency = "BRL",
                 xmlVersion = parsed.xmlVersion ?: "4.00",
                 importedAt = nowIso,
+                sourceUrl = sourceUrl,
+                savedHtmlPath = savedHtmlPath,
                 sourceId = sourceId,
                 rawDocumentId = rawDocId
             )

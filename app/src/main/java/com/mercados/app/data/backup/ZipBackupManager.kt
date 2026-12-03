@@ -52,14 +52,14 @@ object ZipBackupManager {
                 "id", "accessKey", "model", "series", "number", "issuedAt", "authorizedAt",
                 "protocol", "emissionType", "environment", "status", "issuerId", "storeId",
                 "consumerId", "totalProductsMinor", "totalTaxMinor", "totalDocumentMinor",
-                "currency", "xmlVersion", "importedAt", "sourceId", "rawDocumentId"
+                "currency", "xmlVersion", "importedAt", "sourceUrl", "savedHtmlPath", "sourceId", "rawDocumentId"
             )))
             receipts.forEach {
                 append(CsvHelper.toCsvLine(listOf(
                     it.id, it.accessKey, it.model, it.series, it.number, it.issuedAt, it.authorizedAt,
                     it.protocol, it.emissionType, it.environment, it.status, it.issuerId, it.storeId,
                     it.consumerId, it.totalProductsMinor, it.totalTaxMinor, it.totalDocumentMinor,
-                    it.currency, it.xmlVersion, it.importedAt, it.sourceId, it.rawDocumentId
+                    it.currency, it.xmlVersion, it.importedAt, it.sourceUrl, it.savedHtmlPath, it.sourceId, it.rawDocumentId
                 )))
             }
         }
@@ -276,8 +276,10 @@ object ZipBackupManager {
                             currency = cols.getOrNull(17) ?: "BRL",
                             xmlVersion = cols.getOrNull(18),
                             importedAt = cols.getOrNull(19) ?: "",
-                            sourceId = cols.getOrNull(20)?.toLongOrNull(),
-                            rawDocumentId = cols.getOrNull(21)?.toLongOrNull()
+                            sourceUrl = cols.getOrNull(20)?.ifBlank { null },
+                            savedHtmlPath = cols.getOrNull(21)?.ifBlank { null },
+                            sourceId = cols.getOrNull(22)?.toLongOrNull(),
+                            rawDocumentId = cols.getOrNull(23)?.toLongOrNull()
                         )
                     } else null
                 }

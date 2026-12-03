@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
 class ReceiptRepository(
+    private val context: android.content.Context? = null,
     private val database: AppDatabase,
     private val apiService: NfceApiService = NfceApiService.create()
 ) {
@@ -43,7 +44,8 @@ class ReceiptRepository(
             database = database,
             parsed = parsed,
             sourceType = "QR_URL",
-            sourceUrl = url
+            sourceUrl = url,
+            context = context
         )
     }
 
@@ -56,7 +58,8 @@ class ReceiptRepository(
             database = database,
             parsed = parsed,
             sourceType = "TEXT_IMPORT",
-            sourceUrl = null
+            sourceUrl = null,
+            context = context
         )
     }
 

@@ -131,4 +131,55 @@ class HtmlReceiptParserTest {
         val key = QrCodeHelper.extractAccessKey(url)
         assertEquals("35261248124369000132650010000750811937839314", key)
     }
+
+    @Test
+    fun `parse single item sefaz html table extracts clean product name and code`() {
+        val html = """
+            <div class="txtTopo">J L DAOLIO &amp; CIA LTDA</div>
+            <div class="text">CNPJ: 43.460.336/0009-05</div>
+            <div class="text">RODOVIA SP 107 KM 32 - PREFEITO A , 0 , , CENTRO , HOLAMBRA , SP</div>
+            <table border="0" align="center" cellpadding="0" cellspacing="0" id="tabResult" class="filterable">
+              <tr id="Item + 1">
+                <td valign="top">
+                  <span class="txtTit">LEITE FERM YAKULT MOR</span>
+                  <span class="RCod">
+                    (Código:
+                    748988
+                    )
+                  </span>
+                  <br>
+                  <span class="Rqtd">
+                    <strong>Qtde.:</strong>1</span>
+                  <span class="RUN">
+                    <strong>UN: </strong>UN</span>
+                  <span class="RvlUnit">
+                    <strong>Vl. Unit.:</strong>
+                    12,56</span>
+                </td>
+                <td align="right" valign="top" class="txtTit noWrap">
+                  Vl. Total
+                  <br><span class="valor">12,56</span></td>
+              </tr>
+            </table>
+            <div id="linhaTotal">
+              <label>Qtd. total de itens:</label>
+              <span class="totalNumb">1</span>
+            </div>
+            <div id="linhaTotal">
+              <label>Valor a pagar R$:</label>
+              <span class="totalNumb txtRight">12,56</span>
+            </div>
+        """.trimIndent()
+
+        val parsed = HtmlReceiptParser.parse(html)
+        assertEquals("J L DAOLIO & CIA LTDA", parsed.issuerName)
+        assertEquals(1, parsed.items.size)
+        val item = parsed.items[0]
+        assertEquals("LEITE FERM YAKULT MOR", item.name)
+        assertEquals("748988", item.code)
+        assertEquals("1", item.quantity)
+        assertEquals("UN", item.unit)
+        assertEquals("12.56", item.unitPrice)
+        assertEquals(1256L, item.totalAmountMinor)
+    }
 }

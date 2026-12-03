@@ -1,0 +1,58 @@
+[
+  {
+    "id": 1,
+    "file": "nfce_sp_46451.html",
+    "accessKey": "35261243460336000905653200000464511000832983",
+    "url": "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261243460336000905653200000464511000832983|2|1|1|206a08e0e1334a1ffef48806d2d53ec223cd809f",
+    "number": "46451",
+    "series": "320",
+    "protocol": "13526008306889881",
+    "issuedAt": "01/12/2026 20:01:19",
+    "issuerName": "J L DAOLIO & CIA LTDA",
+    "issuerTaxId": "43.460.336/0009-05",
+    "totalItems": 16,
+    "totalAmountMinor": 18538
+  },
+  {
+    "id": 2,
+    "file": "nfce_sp_48140.html",
+    "accessKey": "35261143460336000905653180000481401000885816",
+    "url": "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261143460336000905653180000481401000885816|2|1|1|5b7f5a0058b2e9ab9fbcee8677d92950f356fd73",
+    "number": "48140",
+    "series": "318",
+    "protocol": "13526007875282748",
+    "issuedAt": "15/11/2026 11:44:20",
+    "issuerName": "J L DAOLIO & CIA LTDA",
+    "issuerTaxId": "43.460.336/0009-05",
+    "totalItems": 6,
+    "totalAmountMinor": 3985
+  },
+  {
+    "id": 3,
+    "file": "nfce_sp_75081.html",
+    "accessKey": "35261248124369000132650010000750811937839314",
+    "url": "https://www.nfce.fazenda.sp.gov.br/qrcode?p=35261248124369000132650010000750811937839314|3|1",
+    "number": "75081",
+    "series": "1",
+    "protocol": "13526008333429232",
+    "issuedAt": "02/12/2026 19:49:58",
+    "issuerName": "VITALLE EMPORIO NATURAL LTDA",
+    "issuerTaxId": "48.124.369/0001-32",
+    "totalItems": 9,
+    "totalAmountMinor": 18387
+  },
+  {
+    "id": 4,
+    "file": "nfce_sp_48163.html",
+    "accessKey": "35261143460336000905653180000481631000886043",
+    "url": "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=35261143460336000905653180000481631000886043|2|1|1|f509bcca65c359f232e7a2c5f0aeb15cb739d154",
+    "number": "48163",
+    "series": "318",
+    "protocol": "13526007878332253",
+    "issuedAt": "15/11/2026 13:09:07",
+    "issuerName": "J L DAOLIO & CIA LTDA",
+    "issuerTaxId": "43.460.336/0009-05",
+    "totalItems": 1,
+    "totalAmountMinor": 1256
+  }
+]

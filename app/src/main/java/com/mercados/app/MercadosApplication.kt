@@ -19,7 +19,7 @@ class MercadosApplication : Application() {
     }
 
     val receiptRepository: ReceiptRepository by lazy {
-        ReceiptRepository(database, apiService)
+        ReceiptRepository(this, database, apiService)
     }
 
     val priceHistoryRepository: PriceHistoryRepository by lazy {

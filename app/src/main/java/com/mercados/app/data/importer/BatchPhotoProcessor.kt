@@ -71,7 +71,8 @@ class BatchPhotoProcessor(
                         database = database,
                         parsed = parsed,
                         sourceType = "QR_PHOTO",
-                        sourceUrl = url
+                        sourceUrl = url,
+                        context = context
                     )
 
                     successCount++

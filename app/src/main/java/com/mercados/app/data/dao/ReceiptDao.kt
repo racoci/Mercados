@@ -25,7 +25,17 @@ data class ReceiptWithDetails(
         parentColumn = "id",
         entityColumn = "receiptId"
     )
-    val payments: List<PaymentEntity>
+    val payments: List<PaymentEntity>,
+    @Relation(
+        parentColumn = "rawDocumentId",
+        entityColumn = "id"
+    )
+    val rawDocument: RawDocumentEntity? = null,
+    @Relation(
+        parentColumn = "sourceId",
+        entityColumn = "id"
+    )
+    val importSource: ImportSourceEntity? = null
 )
 
 @Dao

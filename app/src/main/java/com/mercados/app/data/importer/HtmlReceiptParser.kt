@@ -162,27 +162,44 @@ object HtmlReceiptParser {
         val items = mutableListOf<ParsedItem>()
 
         // 1. Tentar extração via seletores CSS específicos caso existam na página (ex: linhas de tabela com id tabResult)
+        // 1. Tentar extração via seletores CSS específicos da página oficial da SEFAZ SP
         val rows = doc.select("#tabResult tr, table.tableItems tr")
-        if (rows.size > 1) {
+        if (rows.isNotEmpty()) {
             var itemIndex = 1
             for (row in rows) {
                 val nameElem = row.select(".txtTit, .item-nome").firstOrNull()
                 val codeElem = row.select(".RCod, .item-codigo").firstOrNull()
-                val qtyElem = row.select(".RQtde, .item-qtde").firstOrNull()
+                val qtyElem = row.select(".Rqtd, .RQtde, .item-qtde").firstOrNull()
                 val unitElem = row.select(".RUN, .item-unidade").firstOrNull()
                 val priceElem = row.select(".RvlUnit, .item-preco").firstOrNull()
                 val totalElem = row.select(".valor, .item-total").firstOrNull()
 
                 if (nameElem != null && totalElem != null) {
-                    val code = codeElem?.text()?.replace(Regex("[^0-9a-zA-Z]"), "")
+                    val rawCode = codeElem?.text().orEmpty()
+                    val codeMatch = Regex("""Código:\s*([^\s\)]+)""", RegexOption.IGNORE_CASE).find(rawCode)
+                    val code = codeMatch?.groupValues?.get(1)?.trim()
+                        ?: rawCode.replace(Regex("[^0-9a-zA-Z]"), "")
+                            .removePrefix("Cdigo")
+                            .removePrefix("Codigo")
+                            .ifBlank { null }
+
+                    val rawQty = qtyElem?.text().orEmpty()
+                    val cleanQty = rawQty.replace(Regex("""Qtde\.:?""", RegexOption.IGNORE_CASE), "").trim()
+
+                    val rawUnit = unitElem?.text().orEmpty()
+                    val cleanUnit = rawUnit.replace(Regex("""UN:\s*""", RegexOption.IGNORE_CASE), "").trim().uppercase()
+
+                    val rawPrice = priceElem?.text().orEmpty()
+                    val cleanPrice = rawPrice.replace(Regex("""Vl\.\s*Unit\.:?""", RegexOption.IGNORE_CASE), "").trim()
+
                     items.add(
                         ParsedItem(
                             itemNumber = itemIndex++,
                             code = code,
                             name = nameElem.text().trim(),
-                            quantity = cleanDecimal(qtyElem?.text() ?: "1"),
-                            unit = unitElem?.text()?.trim() ?: "UN",
-                            unitPrice = cleanDecimal(priceElem?.text() ?: "0"),
+                            quantity = cleanDecimal(if (cleanQty.isNotBlank()) cleanQty else "1"),
+                            unit = if (cleanUnit.isNotBlank()) cleanUnit else "UN",
+                            unitPrice = cleanDecimal(if (cleanPrice.isNotBlank()) cleanPrice else "0"),
                             totalAmountMinor = parseCurrencyToMinor(totalElem.text())
                         )
                     )
@@ -205,12 +222,22 @@ object HtmlReceiptParser {
         var itemNum = 1
         while (matcher.find()) {
             val rawName = matcher.group(1).trim()
-            val name = rawName.split("\n", "\r")
+            var name = rawName.split("\n", "\r")
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
                 .lastOrNull() ?: rawName
 
-            val code = matcher.group(2).trim()
+            // Remove eventuais fragmentos de cabeçalho que vazem na mesma linha
+            if (name.contains("CNPJ:", ignoreCase = true) || name.contains("DOCUMENTO AUXILIAR", ignoreCase = true)) {
+                val parts = name.split(Regex("""\bSP\b|\bRJ\b|\bMG\b|CNPJ:[^\s]+""", RegexOption.IGNORE_CASE))
+                name = parts.lastOrNull()?.trim() ?: name
+            }
+
+            val rawCode = matcher.group(2).trim()
+            val code = rawCode.replace(Regex("[^0-9a-zA-Z]"), "")
+                .removePrefix("Cdigo")
+                .removePrefix("Codigo")
+                .ifBlank { null }
             val qty = matcher.group(3).trim()
             val unit = matcher.group(4).trim().uppercase()
             val unitPrice = matcher.group(5).trim()
