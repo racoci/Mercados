@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import com.mercados.app.data.dao.ReceiptWithDetails
@@ -499,6 +500,7 @@ private fun TabFiscalAudit(
     onReload: () -> Unit
 ) {
     var isAutomating by remember { mutableStateOf(false) }
+    var showAutomationModal by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -537,23 +539,7 @@ private fun TabFiscalAudit(
                                 Toast.makeText(context, "URL de origem não disponível para esta nota.", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
-                            isAutomating = true
-                            coroutineScope.launch {
-                                when (val result = com.mercados.app.data.importer.TabbedNfceAutomationManager.fetchTabbedHtml(context, targetUrl)) {
-                                    is com.mercados.app.data.importer.AutomationResult.Success -> {
-                                        repository.enrichReceiptWithHtml(receiptId, result.fullHtml)
-                                        onReload()
-                                        Toast.makeText(context, "Nota enriquecida com sucesso com dados das abas!", Toast.LENGTH_LONG).show()
-                                    }
-                                    is com.mercados.app.data.importer.AutomationResult.RequiresCaptcha -> {
-                                        Toast.makeText(context, "Desafio CAPTCHA detectado na SEFAZ. Abra a nota pelo navegador.", Toast.LENGTH_LONG).show()
-                                    }
-                                    is com.mercados.app.data.importer.AutomationResult.Error -> {
-                                        Toast.makeText(context, "Erro na automação: ${result.message}", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                                isAutomating = false
-                            }
+                            showAutomationModal = true
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isAutomating
@@ -764,6 +750,108 @@ private fun TabFiscalAudit(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline
                     )
+                }
+            }
+        }
+    }
+
+    // Dialog com WebView interativo para a automação de abas
+    if (showAutomationModal) {
+        val targetUrl = item.receipt.sourceUrl ?: item.importSource?.originalUrl
+        if (!targetUrl.isNullOrBlank()) {
+            Dialog(onDismissRequest = { showAutomationModal = false }) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.85f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Automação de Abas SEFAZ",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Clicando em 'Visualizar em Abas'...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = { showAutomationModal = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "Fechar")
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        ) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        settings.apply {
+                                            javaScriptEnabled = true
+                                            domStorageEnabled = true
+                                            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                                            loadWithOverviewMode = true
+                                            useWideViewPort = true
+                                        }
+
+                                        addJavascriptInterface(object {
+                                            @android.webkit.JavascriptInterface
+                                            fun onHtmlReady(html: String) {
+                                                post {
+                                                    coroutineScope.launch {
+                                                        repository.enrichReceiptWithHtml(receiptId, html)
+                                                        onReload()
+                                                        showAutomationModal = false
+                                                        Toast.makeText(context, "Nota enriquecida com sucesso com NCM e dados das abas!", Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            }
+                                        }, "AndroidAutomation")
+
+                                        webViewClient = object : WebViewClient() {
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                super.onPageFinished(view, url)
+                                                val jsScript = """
+                                                    (function() {
+                                                        if (window.__extractedDone) return;
+                                                        const hasAbas = document.querySelector('#Prod, #Conteudo_pnlNFe_tabProdServ');
+                                                        if (hasAbas) {
+                                                            window.__extractedDone = true;
+                                                            AndroidAutomation.onHtmlReady(document.documentElement.outerHTML);
+                                                            return;
+                                                        }
+                                                        const btn = document.getElementById('btnVisualizarAbas');
+                                                        if (btn && !window.__clickedAbas) {
+                                                            window.__clickedAbas = true;
+                                                            btn.click();
+                                                        }
+                                                    })();
+                                                """.trimIndent()
+                                                view?.evaluateJavascript(jsScript, null)
+                                            }
+                                        }
+
+                                        loadUrl(targetUrl)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
             }
         }
