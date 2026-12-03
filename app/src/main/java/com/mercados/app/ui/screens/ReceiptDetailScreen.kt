@@ -3,32 +3,45 @@ package com.mercados.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import com.mercados.app.data.dao.ReceiptWithDetails
 import com.mercados.app.data.entity.fiscal.ReceiptItemEntity
 import com.mercados.app.data.repository.ReceiptRepository
 import com.mercados.app.data.storage.HtmlStorageManager
 import com.mercados.app.domain.normalization.PriceNormalizer
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,8 +54,7 @@ fun ReceiptDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     var receiptDetail by remember { mutableStateOf<ReceiptWithDetails?>(null) }
     var isLoading by remember { mutableStateOf(true) }
-    var showHtmlDialog by remember { mutableStateOf(false) }
-    var htmlContentToShow by remember { mutableStateOf<String?>(null) }
+    var selectedTab by remember { mutableStateOf(0) } // 0: Itens & Compra, 1: Dados Fiscais, 2: HTML Salvo
 
     LaunchedEffect(receiptId) {
         coroutineScope.launch {
@@ -51,13 +63,40 @@ fun ReceiptDetailScreen(
         }
     }
 
+    val item = receiptDetail
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Detalhes da Nota") },
+                title = {
+                    Column {
+                        Text(
+                            text = item?.issuer?.tradeName ?: item?.issuer?.legalName ?: "Detalhes da Nota",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item?.receipt?.number != null) {
+                            Text(
+                                text = "NFC-e Nº ${item.receipt.number} • Série ${item.receipt.series ?: "1"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                    }
+                },
+                actions = {
+                    if (item != null) {
+                        IconButton(onClick = {
+                            shareReceiptSummary(context, item)
+                        }) {
+                            Icon(Icons.Default.Share, contentDescription = "Compartilhar Nota")
+                        }
                     }
                 }
             )
@@ -72,290 +111,344 @@ fun ReceiptDetailScreen(
             ) {
                 CircularProgressIndicator()
             }
+        } else if (item == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Nota fiscal não encontrada.")
+            }
         } else {
-            val item = receiptDetail
-            if (item == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Nota fiscal não encontrada.")
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) {
+                // Abas Superiores
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("Itens & Compra") },
+                        icon = { Icon(Icons.Default.ShoppingCart, contentDescription = null) }
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text("Dados Fiscais") },
+                        icon = { Icon(Icons.Default.FactCheck, contentDescription = null) }
+                    )
+                    Tab(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        text = { Text("HTML Salvo") },
+                        icon = { Icon(Icons.Default.Code, contentDescription = null) }
+                    )
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    // 1. Cabeçalho Emitente
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = item.issuer?.legalName ?: "Estabelecimento",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (!item.issuer?.taxId.isNullOrBlank()) {
-                                    Text(
-                                        text = "CNPJ: ${item.issuer?.taxId}",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Emissão: ${item.receipt.issuedAt ?: "N/D"}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                if (!item.receipt.number.isNullOrBlank()) {
-                                    Text(
-                                        text = "Número: ${item.receipt.number} | Série: ${item.receipt.series ?: "1"}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
+
+                // Conteúdo de Cada Aba
+                when (selectedTab) {
+                    0 -> TabItemsAndPurchase(item = item)
+                    1 -> TabFiscalAudit(item = item, context = context)
+                    2 -> TabSavedHtmlViewer(item = item, context = context)
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ABA 0: ITENS & COMPRA
+// ---------------------------------------------------------------------------
+@Composable
+private fun TabItemsAndPurchase(item: ReceiptWithDetails) {
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filteredItems = remember(searchQuery, item.items) {
+        if (searchQuery.isBlank()) {
+            item.items
+        } else {
+            item.items.filter {
+                it.sourceName.contains(searchQuery, ignoreCase = true) ||
+                (it.sourceCode?.contains(searchQuery, ignoreCase = true) == true)
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Resumo Financeiro em Destaque
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Valor Total Pago",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = item.receipt.totalDocumentMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ --",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Forma de Pagamento",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                            val payDesc = item.payments.firstOrNull()?.methodDescription ?: "Não especificado"
+                            Text(
+                                text = payDesc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "Tributos Aprox.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                            val taxFormatted = item.receipt.totalTaxMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ 0,00"
+                            Text(
+                                text = taxFormatted,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
+                }
+            }
+        }
 
-                    // 2. Chave de Acesso
-                    // 2. Identificação Fiscal Completa
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "Identificação Fiscal",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                if (!item.receipt.accessKey.isNullOrBlank()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Chave de Acesso:",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = item.receipt.accessKey,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        IconButton(onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("Chave de Acesso", item.receipt.accessKey))
-                                        }) {
-                                            Icon(Icons.Default.ContentCopy, contentDescription = "Copiar chave", modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                                }
-
-                                if (!item.receipt.protocol.isNullOrBlank()) {
-                                    Text(
-                                        text = "Protocolo: ${item.receipt.protocol}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Text(
-                                    text = "Modelo: ${item.receipt.model ?: "65 (NFC-e)"} | Ambiente: ${item.receipt.environment ?: "Produção"}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                if (!item.receipt.emissionType.isNullOrBlank()) {
-                                    Text(
-                                        text = "Tipo de Emissão: ${item.receipt.emissionType}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Origem da Coleta & URL do QR Code
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Origem da Leitura & URL",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                val sourceUrl = item.receipt.sourceUrl ?: item.importSource?.originalUrl
-                                if (!sourceUrl.isNullOrBlank()) {
-                                    Text(
-                                        text = sourceUrl,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 3
-                                    )
-                                } else {
-                                    Text(
-                                        text = "URL não armazenada para esta nota.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Importado em: ${item.receipt.importedAt}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline
-                                )
-                            }
-                        }
-                    }
-
-                    // 4. Arquivo HTML Salvo no Armazenamento
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Arquivo HTML Salvo",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                val htmlPath = item.receipt.savedHtmlPath
-                                if (!htmlPath.isNullOrBlank()) {
-                                    Text(
-                                        text = "Arquivo salvo no armazenamento:\n$htmlPath",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    Text(
-                                        text = "HTML original preservado na base de dados.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Button(
-                                    onClick = {
-                                        htmlContentToShow = HtmlStorageManager.readHtmlFromFile(item.receipt.savedHtmlPath)
-                                            ?: item.rawDocument?.rawContent
-                                            ?: "Nenhum conteúdo HTML disponível."
-                                        showHtmlDialog = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Visualizar HTML Salvo")
-                                }
-                            }
-                        }
-                    }
-                    // 3. Totais e Pagamento
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Valor Total:",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = item.receipt.totalDocumentMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ --",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                if (item.receipt.totalTaxMinor != null && item.receipt.totalTaxMinor > 0) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Tributos (Lei 12.741):",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        Text(
-                                            text = PriceNormalizer.formatMinorToBrl(item.receipt.totalTaxMinor),
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                }
-
-                                item.payments.forEach { pay ->
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = pay.methodDescription ?: "Pagamento",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        Text(
-                                            text = pay.amountMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Lista de Itens da Nota
-                    item {
+        // 2. Informações do Estabelecimento
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Storefront,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Itens da Nota (${item.items.size})",
+                            text = item.issuer?.tradeName ?: item.issuer?.legalName ?: "Estabelecimento",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    items(item.items, key = { it.id }) { receiptItem ->
-                        ReceiptItemRow(item = receiptItem)
-                        HorizontalDivider()
+                    if (!item.issuer?.taxId.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "CNPJ: ${item.issuer?.taxId}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+
+                    if (!item.issuer?.legalName.isNullOrBlank() && item.issuer?.legalName != item.issuer?.tradeName) {
+                        Text(
+                            text = "Razão Social: ${item.issuer?.legalName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Data da Compra: ${item.receipt.issuedAt ?: "N/D"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
-    }
 
-    // Modal de Visualização do HTML Salvo
-    if (showHtmlDialog) {
-        Dialog(onDismissRequest = { showHtmlDialog = false }) {
-            Card(
+        // 3. Cabeçalho de Itens e Campo de Busca
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Produtos Comprados (${item.items.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${filteredItems.size} exibidos",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (item.items.size > 4) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Filtrar itens pelo nome...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Limpar")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+        }
+
+        // 4. Lista dos Itens
+        items(filteredItems, key = { it.id }) { receiptItem ->
+            EnhancedReceiptItemCard(item = receiptItem)
+        }
+    }
+}
+
+@Composable
+private fun EnhancedReceiptItemCard(item: ReceiptItemEntity) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Badge com número do item
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.85f),
-                shape = MaterialTheme.shapes.large
+                    .size(36.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${item.itemNumber}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Descrição e detalhes
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.sourceName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Badge de Quantidade & Unidade
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "${item.quantity} ${item.commercialUnit ?: "UN"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    // Preço Unitário
+                    Text(
+                        text = "x R$ ${item.unitPrice ?: "--"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Código do produto
+                    if (!item.sourceCode.isNullOrBlank()) {
+                        Text(
+                            text = "• Cód: ${item.sourceCode}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Total do Item
+            Text(
+                text = item.netAmountMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ --",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ABA 1: DADOS FISCAIS & AUDITORIA
+// ---------------------------------------------------------------------------
+@Composable
+private fun TabFiscalAudit(item: ReceiptWithDetails, context: Context) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Chave de Acesso Oficial (44 dígitos)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -363,29 +456,185 @@ fun ReceiptDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "HTML Original Salvo",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        TextButton(onClick = { showHtmlDialog = false }) {
-                            Text("Fechar")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Chave de Acesso (44 dígitos)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (!item.receipt.accessKey.isNullOrBlank()) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Chave de Acesso", item.receipt.accessKey))
+                                    Toast.makeText(context, "Chave copiada para a área de transferência!", Toast.LENGTH_SHORT).show()
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copiar", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
-                            .padding(8.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val formattedKey = item.receipt.accessKey?.chunked(4)?.joinToString(" ") ?: "Chave não disponível"
+                    Text(
+                        text = formattedKey,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        // 2. Metadados Oficiais da Nota
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Identificação do Documento Fiscal",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    MetadataRow("Modelo", "65 (Nota Fiscal de Consumidor Eletrônica)")
+                    MetadataRow("Número da Nota", item.receipt.number ?: "N/D")
+                    MetadataRow("Série", item.receipt.series ?: "1")
+                    MetadataRow("Tipo de Emissão", item.receipt.emissionType ?: "EMISSÃO NORMAL")
+                    MetadataRow("Protocolo de Autorização", item.receipt.protocol ?: "N/D")
+                    MetadataRow("Data/Hora Emissão", item.receipt.issuedAt ?: "N/D")
+                    MetadataRow("Ambiente", item.receipt.environment ?: "Produção")
+                    MetadataRow("Versão do XML", item.receipt.xmlVersion ?: "4.00")
+                }
+            }
+        }
+
+        // 3. Dados do Consumidor
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = htmlContentToShow ?: "",
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall
+                            text = "Dados do Consumidor",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
                         )
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val cpf = item.consumer?.taxId ?: "Não informado (Consumidor anônimo)"
+                    MetadataRow("CPF", cpf)
+
+                    val name = item.consumer?.name ?: "Consumidor Final"
+                    MetadataRow("Nome", name)
+                }
+            }
+        }
+
+        // 4. Tributos Detalhados (Lei 12.741)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Transparência Tributária (Lei 12.741)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val totalTaxes = item.receipt.totalTaxMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ 0,00"
+                    MetadataRow("Total Aproximado de Tributos", totalTaxes)
+                }
+            }
+        }
+
+        // 5. Origem da Coleta & URL do QR Code
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Origem da Leitura & URL do QR Code",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val url = item.receipt.sourceUrl ?: item.importSource?.originalUrl
+                    if (!url.isNullOrBlank()) {
+                        Text(
+                            text = url,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                context.startActivity(intent)
+                            }) {
+                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Abrir no Navegador")
+                            }
+
+                            OutlinedButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("URL NFC-e", url))
+                                Toast.makeText(context, "URL copiada!", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copiar URL")
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "URL do QR Code não armazenada para esta nota.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Data/Hora de Importação: ${item.receipt.importedAt}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
                 }
             }
         }
@@ -393,43 +642,235 @@ fun ReceiptDetailScreen(
 }
 
 @Composable
-fun ReceiptItemRow(item: ReceiptItemEntity) {
-    Column(
+private fun MetadataRow(label: String, value: String) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
     ) {
-        Row(
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.45f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.55f)
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ABA 2: HTML SALVO & VISUALIZADOR (WEBVIEW OU RAW)
+// ---------------------------------------------------------------------------
+@Composable
+private fun TabSavedHtmlViewer(item: ReceiptWithDetails, context: Context) {
+    var viewMode by remember { mutableStateOf(0) } // 0: WebView Renderizado, 1: Código Fonte Raw
+
+    // Obtém o conteúdo HTML do arquivo em disco ou do banco
+    val htmlContent = remember(item) {
+        HtmlStorageManager.readHtmlFromFile(item.receipt.savedHtmlPath)
+            ?: item.rawDocument?.rawContent
+            ?: "<html><body><p>Nenhum conteúdo HTML disponível.</p></body></html>"
+    }
+
+    val savedFile = remember(item) {
+        item.receipt.savedHtmlPath?.let { File(it) }?.takeIf { it.exists() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        // Barra de Informações do Arquivo e Alternador
+        Card(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            Text(
-                text = item.sourceName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = item.netAmountMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ --",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = savedFile?.name ?: "nfce_salva.html",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val sizeKb = (htmlContent.toByteArray().size / 1024.0)
+                        Text(
+                            text = String.format(java.util.Locale("pt", "BR"), "Tamanho: %.1f KB", sizeKb),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("HTML da Nota", htmlContent))
+                            Toast.makeText(context, "Código HTML copiado!", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copiar HTML", modifier = Modifier.size(20.dp))
+                        }
+
+                        if (savedFile != null) {
+                            IconButton(onClick = {
+                                shareHtmlFile(context, savedFile)
+                            }) {
+                                Icon(Icons.Default.Share, contentDescription = "Compartilhar Arquivo", modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (savedFile != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = savedFile.absolutePath,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Seletor de Modo: Página Renderizada vs. Código-Fonte
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = viewMode == 0,
+                        onClick = { viewMode = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) {
+                        Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Página Web")
+                    }
+
+                    SegmentedButton(
+                        selected = viewMode == 1,
+                        onClick = { viewMode = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) {
+                        Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Código-Fonte")
+                    }
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            val codeStr = item.sourceCode?.let { "Cód: $it | " } ?: ""
-            Text(
-                text = "${codeStr}Qtde: ${item.quantity} ${item.commercialUnit ?: "UN"} x R$ ${item.unitPrice ?: "--"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        // Visualizador
+        if (viewMode == 0) {
+            // MODO 1: WebView Interativo Renderizado
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewClient = WebViewClient()
+                            settings.apply {
+                                javaScriptEnabled = false // Segurança
+                                loadWithOverviewMode = true
+                                useWideViewPort = true
+                                setSupportZoom(true)
+                                builtInZoomControls = true
+                                displayZoomControls = false
+                            }
+                            loadDataWithBaseURL(
+                                "https://www.nfce.fazenda.sp.gov.br/",
+                                htmlContent,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            // MODO 2: Código-Fonte com Rolagem Horizontal e Vertical
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1E1E1E))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = htmlContent,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFD4D4D4),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                )
+            }
         }
+    }
+}
+
+private fun shareReceiptSummary(context: Context, item: ReceiptWithDetails) {
+    val storeName = item.issuer?.tradeName ?: item.issuer?.legalName ?: "Estabelecimento"
+    val totalStr = item.receipt.totalDocumentMinor?.let { PriceNormalizer.formatMinorToBrl(it) } ?: "R$ --"
+    val itemsSummary = item.items.joinToString("\n") { "• ${it.sourceName}: ${it.quantity} ${it.commercialUnit ?: "UN"} x R$ ${it.unitPrice} = ${it.netAmountMinor?.let { cents -> PriceNormalizer.formatMinorToBrl(cents) }}" }
+
+    val shareText = """
+        🧾 NFC-e: $storeName
+        Total: $totalStr
+        Data: ${item.receipt.issuedAt ?: "N/D"}
+        Chave: ${item.receipt.accessKey ?: "N/D"}
+        
+        Itens:
+        $itemsSummary
+    """.trimIndent()
+
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "NFC-e $storeName")
+        putExtra(Intent.EXTRA_TEXT, shareText)
+    }
+    context.startActivity(Intent.createChooser(intent, "Compartilhar Nota Fiscal"))
+}
+
+private fun shareHtmlFile(context: Context, file: File) {
+    try {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/html"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Compartilhar Arquivo HTML"))
+    } catch (e: Exception) {
+        // Fallback de compartilhamento por texto
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, file.readText())
+        }
+        context.startActivity(Intent.createChooser(intent, "Compartilhar HTML"))
     }
 }
