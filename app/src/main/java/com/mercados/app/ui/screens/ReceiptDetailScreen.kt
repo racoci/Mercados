@@ -534,9 +534,11 @@ private fun TabFiscalAudit(
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {
-                            val targetUrl = item.receipt.sourceUrl ?: item.importSource?.originalUrl
+                            val targetUrl = item.receipt.sourceUrl
+                                ?: item.importSource?.originalUrl
+                                ?: item.receipt.accessKey?.let { com.mercados.app.data.importer.QrCodeHelper.normalizeUrl(it) }
                             if (targetUrl.isNullOrBlank()) {
-                                Toast.makeText(context, "URL de origem não disponível para esta nota.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Chave de acesso não disponível para consulta.", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
                             showAutomationModal = true
@@ -757,7 +759,9 @@ private fun TabFiscalAudit(
 
     // Dialog com WebView interativo para a automação de abas
     if (showAutomationModal) {
-        val targetUrl = item.receipt.sourceUrl ?: item.importSource?.originalUrl
+        val targetUrl = item.receipt.sourceUrl
+            ?: item.importSource?.originalUrl
+            ?: item.receipt.accessKey?.let { com.mercados.app.data.importer.QrCodeHelper.normalizeUrl(it) }
         if (!targetUrl.isNullOrBlank()) {
             Dialog(onDismissRequest = { showAutomationModal = false }) {
                 Card(
