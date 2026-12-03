@@ -41,7 +41,7 @@ object QrCodeHelper {
         }
         val key = extractAccessKey(trimmed)
         return if (key != null) {
-            "https://www.nfce.fazenda.sp.gov.br/NFCeConsultaPublica/Paginas/ConsultaQRCode.aspx?p=$key|2|1"
+            "https://www.nfce.fazenda.sp.gov.br/qrcode?p=$key|3|1"
         } else {
             trimmed
         }
