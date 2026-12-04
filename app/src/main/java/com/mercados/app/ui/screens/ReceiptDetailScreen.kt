@@ -144,6 +144,12 @@ fun ReceiptDetailScreen(
                     Tab(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
+                        text = { Text("Abas Oficiais") },
+                        icon = { Icon(Icons.Default.Layers, contentDescription = null) }
+                    )
+                    Tab(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
                         text = { Text("HTML Salvo") },
                         icon = { Icon(Icons.Default.Code, contentDescription = null) }
                     )
@@ -163,7 +169,16 @@ fun ReceiptDetailScreen(
                             }
                         }
                     )
-                    2 -> TabSavedHtmlViewer(item = item, context = context)
+                    2 -> {
+                        val fullTabbedData = remember(item) {
+                            com.mercados.app.data.importer.TabbedNfceParser.parseToFullTabs(
+                                html = item.rawDocument?.rawContent.orEmpty(),
+                                basicParsed = item.toParsedNfce()
+                            )
+                        }
+                        FullTabbedNfceView(data = fullTabbedData)
+                    }
+                    3 -> TabSavedHtmlViewer(item = item, context = context)
                 }
             }
         }

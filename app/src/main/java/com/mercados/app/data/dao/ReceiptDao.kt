@@ -3,6 +3,8 @@ package com.mercados.app.data.dao
 import androidx.room.*
 import com.mercados.app.data.entity.fiscal.*
 import kotlinx.coroutines.flow.Flow
+import com.mercados.app.data.importer.ParsedNfce
+import com.mercados.app.data.importer.ParsedItem
 
 data class ReceiptWithDetails(
     @Embedded val receipt: ReceiptEntity,
@@ -36,7 +38,49 @@ data class ReceiptWithDetails(
         entityColumn = "id"
     )
     val importSource: ImportSourceEntity? = null
-)
+) {
+    fun toParsedNfce(): ParsedNfce {
+        return ParsedNfce(
+            accessKey = receipt.accessKey.orEmpty(),
+            series = receipt.series,
+            number = receipt.number,
+            issuedAt = receipt.issuedAt,
+            authorizedAt = receipt.authorizedAt,
+            protocol = receipt.protocol,
+            emissionType = receipt.emissionType,
+            environment = receipt.environment,
+            xmlVersion = receipt.xmlVersion,
+            issuerName = issuer?.tradeName ?: issuer?.legalName ?: "Estabelecimento",
+            issuerTaxId = issuer?.taxId.orEmpty(),
+            issuerAddress = null,
+            consumerTaxId = consumer?.taxId,
+            consumerName = consumer?.name,
+            items = items.map { item ->
+                ParsedItem(
+                    itemNumber = item.itemNumber,
+                    code = item.sourceCode,
+                    name = item.sourceName,
+                    quantity = item.quantity,
+                    unit = item.commercialUnit,
+                    unitPrice = item.unitPrice,
+                    totalAmountMinor = item.netAmountMinor,
+                    gtin = item.sourceGtin,
+                    ncm = item.sourceNcm,
+                    cfop = item.sourceCfop,
+                    cest = item.sourceCest
+                )
+            },
+            totalQuantityItems = items.size,
+            totalAmountMinor = receipt.totalDocumentMinor,
+            totalTaxesMinor = receipt.totalTaxMinor,
+            federalTaxesMinor = null,
+            stateTaxesMinor = null,
+            paymentMethod = payments.firstOrNull()?.methodDescription,
+            paymentAmountMinor = payments.firstOrNull()?.amountMinor,
+            rawContent = rawDocument?.rawContent.orEmpty()
+        )
+    }
+}
 
 @Dao
 interface ReceiptDao {

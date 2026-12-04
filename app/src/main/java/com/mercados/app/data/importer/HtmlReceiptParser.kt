@@ -24,9 +24,14 @@ object HtmlReceiptParser {
         val cleanKey = extractedKey.replace(Regex("[^0-9]"), "")
 
         // 2. Emitente (CNPJ, Razão Social, Endereço)
-        val cnpjMatcher = Pattern.compile("""CNPJ:\s*([\d\./-]+)""").matcher(plainText)
-        val issuerTaxId = if (cnpjMatcher.find()) cnpjMatcher.group(1).trim() else ""
-
+        val cnpjMatcher = Pattern.compile("""CNPJ[:\s]+([\d\./-]+)""", Pattern.CASE_INSENSITIVE).matcher(plainText)
+        val rawCnpj = if (cnpjMatcher.find()) cnpjMatcher.group(1).trim() else ""
+        val issuerTaxId = if (rawCnpj.isNotBlank()) rawCnpj else {
+            if (cleanKey.length == 44) {
+                val digits = cleanKey.substring(6, 20)
+                "${digits.substring(0, 2)}.${digits.substring(2, 5)}.${digits.substring(5, 8)}/${digits.substring(8, 12)}-${digits.substring(12, 14)}"
+            } else ""
+        }
         val issuerName = extractIssuerName(doc, plainText)
         val issuerAddress = extractIssuerAddress(plainText, issuerTaxId)
 
@@ -46,16 +51,15 @@ object HtmlReceiptParser {
         val infoElem = doc.select("h4:contains(Informações de interesse) ~ ul li, h4:contains(Informações de interesse) ~ p").firstOrNull()
         val additionalInfo = infoElem?.text()?.trim()?.ifBlank { null }
             ?: extractPattern(plainText, """Informações de interesse do (?:fisco|contribuinte)[:\s]+([^\n\r<]+?)(?=\s*Data/Hora|\$)""")?.trim()?.ifBlank { null }
-
-        val emissionType = extractPattern(plainText, """(EMISSÃO\s+[A-Z]+)""")
+        val emissionType = extractPattern(plainText, """Tipo de Emissão[:\s]+(\d+\s*-\s*[A-Za-z]+|[A-Za-z]+)""")
+            ?: extractPattern(plainText, """(EMISSÃO\s+NORMAL|EMISSÃO\s+CONTINGÊNCIA)""")
         val environment = extractPattern(plainText, """Ambiente de\s+([A-Za-zçãõ]+)""")
         val xmlVersion = extractPattern(plainText, """Versão XML:\s*([\d\.]+)""")
 
         // 4. Consumidor (extração precisa do DOM com fallback)
         val cpfElem = doc.select("strong:contains(CPF:)").firstOrNull()?.parent()
-        val consumerTaxId = (cpfElem?.text()?.replace(Regex("""CPF:\s*""", RegexOption.IGNORE_CASE), "")?.trim()?.ifBlank { null })
-            ?: extractPattern(plainText, """CPF:\s*([\d\.-]+)""")
-
+        val consumerTaxId = (cpfElem?.text()?.replace(Regex("""CPF[:\s]*""", RegexOption.IGNORE_CASE), "")?.trim()?.ifBlank { null })
+            ?: extractPattern(plainText, """CPF[:\s]+([\d\.-]+)""")
         val nomeElem = doc.select("strong:contains(Nome:)").firstOrNull()?.parent()
         val rawConsumerName = (nomeElem?.text()?.replace(Regex("""Nome:\s*""", RegexOption.IGNORE_CASE), "")?.trim()?.ifBlank { null })
             ?: extractPattern(plainText, """Nome:\s*([^\n\r]+?)(?=\s*Informações|\s*Data/Hora|\$)""")
@@ -141,6 +145,12 @@ object HtmlReceiptParser {
         if (topoElem != null && topoElem.text().isNotBlank()) {
             return topoElem.text().trim()
         }
+        // Seletor ou regex de abas completas da SEFAZ
+        val abasNameMatch = Regex("""Nome\s*/\s*Razão Social[:\s]+([^\n\r<]+?)(?=\s*Inscrição|\s*Nome Fantasia|\s*UF|$)""", RegexOption.IGNORE_CASE).find(text)
+        if (abasNameMatch != null && abasNameMatch.groupValues[1].trim().isNotBlank()) {
+            return abasNameMatch.groupValues[1].trim()
+        }
+
 
         // Extrai a linha entre o cabeçalho auxiliar e o CNPJ
         val docAuxPattern = Pattern.compile(
