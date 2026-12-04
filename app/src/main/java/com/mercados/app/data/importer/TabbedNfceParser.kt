@@ -127,6 +127,12 @@ object TabbedNfceParser {
             fiscalNotes = "Operação sujeita ao disposto na Legislação Tributária de São Paulo.",
             qrCodeUrl = null
         )
+        // 8. Aba Transporte
+        val modality = extractField(doc, text, "Modalidade do frete", "Modalidade") ?: "9 - Sem Ocorrência de Transporte"
+        val transport = NfeTransportInfo(freightModality = modality)
+
+        // 9. Aba Avulsa
+        val avulsa = NfeAvulsaInfo()
 
         return FullTabbedNfceData(
             accessKey = parsed.accessKey,
@@ -135,8 +141,10 @@ object TabbedNfceParser {
             recipient = recipient,
             products = productsList,
             totals = totals,
+            transport = transport,
             payments = payments,
-            additional = additional
+            additional = additional,
+            avulsa = avulsa
         )
     }
 

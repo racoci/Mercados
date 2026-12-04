@@ -45,9 +45,18 @@ class TabbedNfceParserTest {
         // 5. Aba Totais
         assertEquals("12,56", tabbedData.totals.invoiceTotal)
 
-        // 6. Aba Cobrança
+        // 6. Aba Transporte
+        assertEquals("9 - Sem Ocorrência de Transporte", tabbedData.transport.freightModality)
+
+        // 7. Aba Cobrança
         assertEquals(1, tabbedData.payments.size)
         assertEquals("12,56", tabbedData.payments[0].amount)
+
+        // 8. Aba Informações Adicionais
+        assertNotNull(tabbedData.additional)
+
+        // 9. Aba Avulsa
+        assertNotNull(tabbedData.avulsa)
     }
 
     @Test

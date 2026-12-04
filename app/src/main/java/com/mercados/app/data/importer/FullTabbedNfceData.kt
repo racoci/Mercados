@@ -7,8 +7,10 @@ data class FullTabbedNfceData(
     val recipient: NfeRecipientInfo,
     val products: List<NfeProductFullInfo>,
     val totals: NfeTotalsInfo,
+    val transport: NfeTransportInfo = NfeTransportInfo(),
     val payments: List<NfePaymentInfo>,
-    val additional: NfeAdditionalInfo
+    val additional: NfeAdditionalInfo,
+    val avulsa: NfeAvulsaInfo = NfeAvulsaInfo()
 )
 
 data class NfeGeneralInfo(
@@ -98,4 +100,25 @@ data class NfeAdditionalInfo(
     val contributorNotes: String? = null,
     val fiscalNotes: String? = null,
     val qrCodeUrl: String? = null
+)
+
+data class NfeTransportInfo(
+    val freightModality: String = "9 - Sem Ocorrência de Transporte",
+    val carrierName: String? = null,
+    val carrierTaxId: String? = null,
+    val carrierIe: String? = null,
+    val vehiclePlate: String? = null,
+    val vehicleUf: String? = null,
+    val packagesQuantity: String? = null,
+    val netWeight: String? = null,
+    val grossWeight: String? = null
+)
+
+data class NfeAvulsaInfo(
+    val cnpjIssuer: String? = null,
+    val issuingAgency: String? = null,
+    val agentRegistration: String? = null,
+    val issuedDate: String? = null,
+    val totalDeduction: String? = null,
+    val observations: String? = "Nota emitida por aplicativo próprio do contribuinte (emissão não avulsa)."
 )

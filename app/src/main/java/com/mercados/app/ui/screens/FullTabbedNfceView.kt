@@ -34,13 +34,15 @@ fun FullTabbedNfceView(
     var selectedSubTab by remember { mutableStateOf(0) }
 
     val tabTitles = listOf(
-        "NF-e" to Icons.Default.Info,
+        "NFe" to Icons.Default.Info,
         "Emitente" to Icons.Default.Storefront,
         "Destinatário" to Icons.Default.Person,
-        "Produtos" to Icons.Default.ShoppingCart,
+        "Produtos ou Serviços" to Icons.Default.ShoppingCart,
         "Totais" to Icons.Default.Calculate,
+        "Transporte" to Icons.Default.LocalShipping,
         "Cobrança" to Icons.Default.CreditCard,
-        "Inf. Adicionais" to Icons.Default.Description
+        "Informações Adicionais" to Icons.Default.Description,
+        "Avulsa" to Icons.Default.Policy
     )
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -72,8 +74,10 @@ fun FullTabbedNfceView(
                 2 -> TabNfeRecipient(recipient = data.recipient)
                 3 -> TabNfeProducts(products = data.products, context = context)
                 4 -> TabNfeTotals(totals = data.totals)
-                5 -> TabNfePayments(payments = data.payments)
-                6 -> TabNfeAdditional(additional = data.additional)
+                5 -> TabNfeTransport(transport = data.transport)
+                6 -> TabNfePayments(payments = data.payments)
+                7 -> TabNfeAdditional(additional = data.additional)
+                8 -> TabNfeAvulsa(avulsa = data.avulsa)
             }
         }
     }
@@ -403,6 +407,60 @@ private fun TabNfeAdditional(additional: NfeAdditionalInfo) {
                         Text("Informações de Interesse do Fisco", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(additional.fiscalNotes, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 8. ABA TRANSPORTE
+// ---------------------------------------------------------------------------
+@Composable
+private fun TabNfeTransport(transport: NfeTransportInfo) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Dados do Transporte", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TabRowField("Modalidade do Frete", transport.freightModality)
+                    if (transport.carrierName != null) {
+                        TabRowField("Transportador", transport.carrierName)
+                    }
+                    if (transport.vehiclePlate != null) {
+                        TabRowField("Placa do Veículo", transport.vehiclePlate)
+                    }
+                    if (transport.packagesQuantity != null) {
+                        TabRowField("Quantidade de Volumes", transport.packagesQuantity)
+                    }
+                    if (transport.grossWeight != null) {
+                        TabRowField("Peso Bruto", transport.grossWeight)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 9. ABA AVULSA
+// ---------------------------------------------------------------------------
+@Composable
+private fun TabNfeAvulsa(avulsa: NfeAvulsaInfo) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Emissão Avulsa (SEFAZ)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TabRowField("Status de Emissão", avulsa.observations ?: "Emissão pelo Contribuinte")
+                    if (avulsa.issuingAgency != null) {
+                        TabRowField("Órgão Emitente", avulsa.issuingAgency)
+                    }
+                    if (avulsa.agentRegistration != null) {
+                        TabRowField("Matrícula do Agente", avulsa.agentRegistration)
                     }
                 }
             }
