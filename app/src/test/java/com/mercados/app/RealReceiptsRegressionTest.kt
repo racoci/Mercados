@@ -200,4 +200,38 @@ class RealReceiptsRegressionTest {
         assertEquals("UN", item.unit)
         assertEquals(1256L, item.totalAmountMinor)
     }
+
+    @Test
+    fun `test note 5 - Drogaria Sao Paulo 3 items - 146690`() {
+        val html = loadFixture("nfce_sp_146690.html")
+        val parsed = HtmlReceiptParser.parse(html)
+
+        assertEquals("35261261412110027436650320001466901840252710", parsed.accessKey)
+        assertEquals("146690", parsed.number)
+        assertEquals("32", parsed.series)
+        assertEquals("DROGARIA SAO PAULO SA", parsed.issuerName)
+        assertEquals("61.412.110/0274-36", parsed.issuerTaxId)
+        assertEquals(9657L, parsed.totalAmountMinor) // R$ 96,57
+        assertEquals(3, parsed.items.size)
+
+        val item1 = parsed.items[0]
+        assertEquals("LORATADIN 10MG 12CP CI", item1.name)
+        assertEquals("769355", item1.code)
+        assertEquals("1", item1.quantity)
+        assertEquals("UN", item1.unit)
+        assertEquals("22.36", item1.unitPrice)
+        assertEquals(2236L, item1.totalAmountMinor)
+
+        val item3 = parsed.items[2]
+        assertEquals("GEL LIM DARROW OIL 400", item3.name)
+        assertEquals("887145", item3.code)
+        assertEquals("1", item3.quantity)
+        assertEquals("UN", item3.unit)
+        assertEquals("75.99", item3.unitPrice)
+        assertEquals(7599L, item3.totalAmountMinor)
+
+        // Consumidor
+        assertEquals("540.551.048-39", parsed.consumerTaxId)
+        assertEquals("MARIANA GOMES DE MELO", parsed.consumerName)
+    }
 }

@@ -516,6 +516,10 @@ private fun TabFiscalAudit(
 ) {
     var isAutomating by remember { mutableStateOf(false) }
     var showAutomationModal by remember { mutableStateOf(false) }
+    var automationStepTitle by remember { mutableStateOf("1. Conectando à SEFAZ SP...") }
+    var automationStepStatus by remember { mutableStateOf("IN_PROGRESS") } // IN_PROGRESS, SUCCESS, FAILED, CAPTCHA
+    var automationErrorMessage by remember { mutableStateOf<String?>(null) }
+    var automationUserActionHint by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -779,109 +783,236 @@ private fun TabFiscalAudit(
             ?: item.receipt.accessKey?.let { com.mercados.app.data.importer.QrCodeHelper.normalizeUrl(it) }
         if (!targetUrl.isNullOrBlank()) {
             Dialog(onDismissRequest = { showAutomationModal = false }) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.85f),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Automação de Abas SEFAZ",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Clicando em 'Visualizar em Abas'...",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.92f),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            // Cabeçalho do Diálogo
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Automação de Abas da SEFAZ",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Captura de NCM, CFOP, EAN e Tributos",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { showAutomationModal = false }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Fechar")
+                                }
                             }
-                            IconButton(onClick = { showAutomationModal = false }) {
-                                Icon(Icons.Default.Close, contentDescription = "Fechar")
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Card de Status do Passo Atual e Diagnóstico de Falha
+                            val containerColor = when (automationStepStatus) {
+                                "SUCCESS" -> MaterialTheme.colorScheme.primaryContainer
+                                "CAPTCHA" -> MaterialTheme.colorScheme.tertiaryContainer
+                                "FAILED" -> MaterialTheme.colorScheme.errorContainer
+                                else -> MaterialTheme.colorScheme.secondaryContainer
                             }
-                        }
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = containerColor),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        when (automationStepStatus) {
+                                            "SUCCESS" -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                            "CAPTCHA" -> Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                                            "FAILED" -> Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                            else -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = automationStepTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                                    if (automationErrorMessage != null) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Motivo: $automationErrorMessage",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        ) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    WebView(ctx).apply {
-                                        settings.apply {
-                                            javaScriptEnabled = true
-                                            domStorageEnabled = true
-                                            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                                            loadWithOverviewMode = true
-                                            useWideViewPort = true
+                                    if (automationUserActionHint != null) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "💡 O que você pode fazer: $automationUserActionHint",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    if (automationStepStatus == "FAILED" || automationStepStatus == "CAPTCHA") {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                                    context.startActivity(intent)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Abrir no Chrome", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // WebView Interativo
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        WebView(ctx).apply {
+                                            settings.apply {
+                                                javaScriptEnabled = true
+                                                domStorageEnabled = true
+                                                userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                                                loadWithOverviewMode = true
+                                                useWideViewPort = true
+                                            }
+
                                             if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
                                                 androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
-                                                    this,
+                                                    this.settings,
                                                     emptySet()
                                                 )
                                             }
-                                        }
 
-                                        addJavascriptInterface(object {
-                                            @android.webkit.JavascriptInterface
-                                            fun onHtmlReady(html: String) {
-                                                post {
-                                                    coroutineScope.launch {
-                                                        repository.enrichReceiptWithHtml(receiptId, html)
-                                                        onReload()
-                                                        showAutomationModal = false
-                                                        Toast.makeText(context, "Nota enriquecida com sucesso com NCM e dados das abas!", Toast.LENGTH_LONG).show()
+                                            addJavascriptInterface(object {
+                                                @android.webkit.JavascriptInterface
+                                                fun onStepUpdate(stepName: String, status: String, message: String?, userAction: String?) {
+                                                    post {
+                                                        automationStepTitle = stepName
+                                                        automationStepStatus = status
+                                                        automationErrorMessage = message
+                                                        automationUserActionHint = userAction
                                                     }
                                                 }
-                                            }
-                                        }, "AndroidAutomation")
 
-                                        webViewClient = object : WebViewClient() {
-                                            override fun onPageFinished(view: WebView?, url: String?) {
-                                                super.onPageFinished(view, url)
-                                                val jsScript = """
-                                                    (function() {
-                                                        if (window.__extractedDone) return;
-                                                        const hasAbas = document.querySelector('#Prod, #Conteudo_pnlNFe_tabProdServ');
-                                                        if (hasAbas) {
-                                                            window.__extractedDone = true;
-                                                            AndroidAutomation.onHtmlReady(document.documentElement.outerHTML);
-                                                            return;
+                                                @android.webkit.JavascriptInterface
+                                                fun onHtmlReady(html: String) {
+                                                    post {
+                                                        automationStepTitle = "Abas extraídas com sucesso!"
+                                                        automationStepStatus = "SUCCESS"
+                                                        coroutineScope.launch {
+                                                            repository.enrichReceiptWithHtml(receiptId, html)
+                                                            onReload()
+                                                            showAutomationModal = false
+                                                            Toast.makeText(context, "Nota enriquecida com sucesso com NCM e dados das abas!", Toast.LENGTH_LONG).show()
                                                         }
-                                                        const btn = document.getElementById('btnVisualizarAbas');
-                                                        if (btn && !window.__clickedAbas) {
-                                                            window.__clickedAbas = true;
-                                                            btn.click();
-                                                        }
-                                                    })();
-                                                """.trimIndent()
-                                                view?.evaluateJavascript(jsScript, null)
+                                                    }
+                                                }
+                                            }, "AndroidAutomation")
+
+                                            webViewClient = object : WebViewClient() {
+                                                override fun onPageFinished(view: WebView?, url: String?) {
+                                                    super.onPageFinished(view, url)
+                                                    val jsScript = """
+                                                        (function() {
+                                                            if (window.__extractedDone) return;
+
+                                                            // 1. Verifica se houve bloqueio WAF da SEFAZ (Request Rejected)
+                                                            if (document.body && document.body.innerText && document.body.innerText.includes('The requested URL was rejected')) {
+                                                                AndroidAutomation.onStepUpdate(
+                                                                    'Passo 2 Bloqueado: Firewall F5 da SEFAZ rejeitou o postback automático',
+                                                                    'FAILED',
+                                                                    'O firewall de segurança (F5 ASM) identificou a chamada como automação.',
+                                                                    'Toque no botão \"Abrir no Chrome\" acima para carregar no navegador do sistema sem bloqueio.'
+                                                                );
+                                                                return;
+                                                            }
+
+                                                            // 2. Verifica se a SEFAZ exigiu desafio humano de CAPTCHA
+                                                            const captchaFrame = document.querySelector('iframe[src*=\"captcha\"], iframe[src*=\"recaptcha\"], iframe[src*=\"hcaptcha\"], #divCaptcha, .g-recaptcha');
+                                                            if (captchaFrame && captchaFrame.offsetParent !== null) {
+                                                                AndroidAutomation.onStepUpdate(
+                                                                    'Passo 3: Desafio de CAPTCHA detectado',
+                                                                    'CAPTCHA',
+                                                                    'A SEFAZ exigiu confirmação humana.',
+                                                                    'Por favor, resolva o quebra-cabeça na tela abaixo para prosseguir com a leitura das abas.'
+                                                                );
+                                                                return;
+                                                            }
+
+                                                            // 3. Verifica se as abas já estão carregadas no DOM
+                                                            const hasAbas = document.querySelector('#Prod, #Conteudo_pnlNFe_tabProdServ');
+                                                            if (hasAbas) {
+                                                                AndroidAutomation.onStepUpdate(
+                                                                    'Passo 4: Abas completas detectadas! Lendo NCM, CFOP e GTIN...',
+                                                                    'IN_PROGRESS',
+                                                                    null,
+                                                                    null
+                                                                );
+                                                                window.__extractedDone = true;
+                                                                AndroidAutomation.onHtmlReady(document.documentElement.outerHTML);
+                                                                return;
+                                                            }
+
+                                                            // 4. Se estiver na página de consulta resumida com o botão de abas
+                                                            const btn = document.getElementById('btnVisualizarAbas');
+                                                            if (btn && !window.__clickedAbas) {
+                                                                AndroidAutomation.onStepUpdate(
+                                                                    'Passo 2: Disparando clique em \"Visualizar em Abas\"...',
+                                                                    'IN_PROGRESS',
+                                                                    null,
+                                                                    'Aguarde o carregamento ou toque diretamente no botão azul abaixo se preferir.'
+                                                                );
+                                                                window.__clickedAbas = true;
+                                                                setTimeout(function() {
+                                                                    try {
+                                                                        btn.click();
+                                                                    } catch(e) {
+                                                                        console.error(e);
+                                                                    }
+                                                                }, 1200);
+                                                            }
+                                                        })();
+                                                    """.trimIndent()
+                                                    view?.evaluateJavascript(jsScript, null)
+                                                }
                                             }
+
+                                            loadUrl(targetUrl)
                                         }
-
-                                        loadUrl(targetUrl)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
-}
 
 @Composable
 private fun MetadataRow(label: String, value: String) {
