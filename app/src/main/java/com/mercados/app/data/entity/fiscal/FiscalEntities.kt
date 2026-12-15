@@ -43,6 +43,7 @@ data class ReceiptEntity(
     val currency: String = "BRL",
     val xmlVersion: String?,
     val importedAt: String,
+    val lastScannedAt: String? = null,
     val sourceUrl: String? = null,
     val savedHtmlPath: String? = null,
     val sourceId: Long? = null,

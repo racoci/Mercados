@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 sealed interface ImportUiState {
     object Idle : ImportUiState
     data class Loading(val message: String) : ImportUiState
-    data class Success(val receiptId: Long, val message: String) : ImportUiState
+    data class Success(val receiptId: Long, val message: String, val autoEnrich: Boolean = false) : ImportUiState
     data class BatchRunning(val progress: BatchProgress) : ImportUiState
     data class BatchComplete(val successCount: Int, val failureCount: Int) : ImportUiState
     data class Error(val message: String) : ImportUiState
@@ -38,7 +38,7 @@ class ScanImportViewModel(
             _uiState.value = ImportUiState.Loading("Consultando nota fiscal na SEFAZ...")
             try {
                 val receiptId = repository.importFromUrlOrKey(url.trim())
-                _uiState.value = ImportUiState.Success(receiptId, "Nota fiscal importada e processada com sucesso!")
+                _uiState.value = ImportUiState.Success(receiptId, "Nota fiscal importada e processada com sucesso!", autoEnrich = true)
             } catch (e: Exception) {
                 _uiState.value = ImportUiState.Error(e.message ?: "Erro ao consultar ou processar nota fiscal.")
             }

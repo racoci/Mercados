@@ -128,37 +128,35 @@ object ReceiptProcessor {
             val existingReceipt = if (parsed.accessKey.isNotBlank()) receiptDao.getByAccessKey(parsed.accessKey) else null
             val receipt = ReceiptEntity(
                 id = existingReceipt?.id ?: 0L,
-                accessKey = parsed.accessKey.ifBlank { null },
+                accessKey = parsed.accessKey.ifBlank { existingReceipt?.accessKey },
                 model = "65",
-                series = parsed.series,
-                number = parsed.number,
-                issuedAt = parsed.issuedAt ?: nowIso,
-                authorizedAt = parsed.authorizedAt,
-                protocol = parsed.protocol,
-                emissionType = parsed.emissionType,
-                environment = parsed.environment,
+                series = parsed.series ?: existingReceipt?.series,
+                number = parsed.number ?: existingReceipt?.number,
+                issuedAt = parsed.issuedAt ?: existingReceipt?.issuedAt ?: nowIso,
+                authorizedAt = parsed.authorizedAt ?: existingReceipt?.authorizedAt,
+                protocol = parsed.protocol ?: existingReceipt?.protocol,
+                emissionType = parsed.emissionType ?: existingReceipt?.emissionType,
+                environment = parsed.environment ?: existingReceipt?.environment,
                 status = "AUTORIZADA",
                 issuerId = issuerId,
                 storeId = store.id,
-                consumerId = consumerId,
-                totalProductsMinor = parsed.totalAmountMinor,
-                totalDiscountMinor = 0L,
-                totalFreightMinor = 0L,
-                totalOtherMinor = 0L,
-                totalTaxMinor = parsed.totalTaxesMinor,
-                totalDocumentMinor = parsed.totalAmountMinor,
+                consumerId = consumerId ?: existingReceipt?.consumerId,
+                totalProductsMinor = parsed.totalAmountMinor ?: existingReceipt?.totalProductsMinor,
+                totalDiscountMinor = existingReceipt?.totalDiscountMinor ?: 0L,
+                totalFreightMinor = existingReceipt?.totalFreightMinor ?: 0L,
+                totalOtherMinor = existingReceipt?.totalOtherMinor ?: 0L,
+                totalTaxMinor = parsed.totalTaxesMinor ?: existingReceipt?.totalTaxMinor,
+                totalDocumentMinor = parsed.totalAmountMinor ?: existingReceipt?.totalDocumentMinor,
                 currency = "BRL",
-                xmlVersion = parsed.xmlVersion ?: "4.00",
-                importedAt = nowIso,
-                sourceUrl = sourceUrl,
-                savedHtmlPath = savedHtmlPath,
+                xmlVersion = parsed.xmlVersion ?: existingReceipt?.xmlVersion ?: "4.00",
+                importedAt = existingReceipt?.importedAt ?: nowIso,
+                lastScannedAt = nowIso,
+                sourceUrl = sourceUrl ?: existingReceipt?.sourceUrl,
+                savedHtmlPath = savedHtmlPath ?: existingReceipt?.savedHtmlPath,
                 sourceId = sourceId,
-                rawDocumentId = rawDocId
+                rawDocumentId = rawDocId ?: existingReceipt?.rawDocumentId
             )
             val receiptId = receiptDao.insertReceipt(receipt)
-            if (existingReceipt != null) {
-                receiptDao.deleteReceiptItemsByReceiptId(receiptId)
-            }
 
             // 6. Pagamento
             if (parsed.paymentMethod != null || parsed.paymentAmountMinor != null) {
@@ -177,6 +175,11 @@ object ReceiptProcessor {
             }
 
             // 7. Processar itens fiscais e observações analíticas de preço
+            val existingItemsMap = if (existingReceipt != null) {
+                receiptDao.getItemsByReceiptId(existingReceipt.id).associateBy { it.itemNumber }
+            } else {
+                emptyMap()
+            }
             val allUnits = productDao.getAllUnits()
 
             for (item in parsed.items) {
@@ -203,19 +206,21 @@ object ReceiptProcessor {
                     unitId = unitNorm.baseUnitId
                 )
 
-                // Persistir o item fiscal original (preserva fidelidade da nota)
+                // Persistir o item fiscal original (preserva fidelidade da nota e faz merge se já existe)
+                val existingItem = existingItemsMap[item.itemNumber]
                 val receiptItemId = receiptDao.insertReceiptItem(
                     ReceiptItemEntity(
+                        id = existingItem?.id ?: 0L,
                         receiptId = receiptId,
                         itemNumber = item.itemNumber,
                         productId = product.id,
                         storeId = store.id,
-                        sourceCode = item.code,
+                        sourceCode = item.code ?: existingItem?.sourceCode,
                         sourceName = item.name,
-                        sourceGtin = item.gtin,
-                        sourceNcm = item.ncm,
-                        sourceCfop = item.cfop,
-                        sourceCest = item.cest,
+                        sourceGtin = item.gtin ?: existingItem?.sourceGtin,
+                        sourceNcm = item.ncm ?: existingItem?.sourceNcm,
+                        sourceCfop = item.cfop ?: existingItem?.sourceCfop,
+                        sourceCest = item.cest ?: existingItem?.sourceCest,
                         quantity = item.quantity,
                         commercialUnit = item.unit,
                         taxableQuantity = item.quantity,

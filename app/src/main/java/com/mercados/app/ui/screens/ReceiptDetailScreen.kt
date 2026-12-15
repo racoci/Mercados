@@ -49,14 +49,15 @@ import java.io.File
 fun ReceiptDetailScreen(
     receiptId: Long,
     repository: ReceiptRepository,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    initialAutoStartEnrichment: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var receiptDetail by remember { mutableStateOf<ReceiptWithDetails?>(null) }
     var isLoading by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableStateOf(0) } // 0: Itens & Compra, 1: Dados Fiscais, 2: Abas Oficiais, 3: HTML Salvo
-    var autoStartEnrichment by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(if (initialAutoStartEnrichment) 1 else 0) } // 0: Itens & Compra, 1: Dados Fiscais, 2: Abas Oficiais, 3: HTML Salvo
+    var autoStartEnrichment by remember { mutableStateOf(initialAutoStartEnrichment) }
 
     LaunchedEffect(receiptId) {
         coroutineScope.launch {
@@ -64,8 +65,18 @@ fun ReceiptDetailScreen(
             isLoading = false
         }
     }
-
     val item = receiptDetail
+
+    LaunchedEffect(item) {
+        if (autoStartEnrichment && item != null) {
+            val hasMissingEan = item.items.any { it.sourceGtin.isNullOrBlank() }
+            if (!hasMissingEan) {
+                autoStartEnrichment = false
+                selectedTab = 0
+            }
+        }
+    }
+
 
     Scaffold(
         topBar = {
@@ -545,52 +556,55 @@ private fun TabFiscalAudit(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 0. Card de Enriquecimento Automatizado de Abas
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
+        val hasMissingEan = item.items.any { it.sourceGtin.isNullOrBlank() }
+        if (hasMissingEan) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Enriquecimento de Abas (NCM, CFOP, EAN)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Enriquecimento de Abas (NCM, CFOP, EAN)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = "Automatiza a consulta em abas da SEFAZ para capturar o Código EAN global, NCM, CFOP e detalhamento tributário de cada produto.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Automatiza a consulta em abas da SEFAZ para capturar o Código EAN global, NCM, CFOP e detalhamento tributário de cada produto.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            val targetUrl = item.receipt.sourceUrl
-                                ?: item.importSource?.originalUrl
-                                ?: item.receipt.accessKey?.let { com.mercados.app.data.importer.QrCodeHelper.normalizeUrl(it) }
-                            if (targetUrl.isNullOrBlank()) {
-                                Toast.makeText(context, "Chave de acesso não disponível para consulta.", Toast.LENGTH_SHORT).show()
-                                return@Button
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val targetUrl = item.receipt.sourceUrl
+                                    ?: item.importSource?.originalUrl
+                                    ?: item.receipt.accessKey?.let { com.mercados.app.data.importer.QrCodeHelper.normalizeUrl(it) }
+                                if (targetUrl.isNullOrBlank()) {
+                                    Toast.makeText(context, "Chave de acesso não disponível para consulta.", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                showAutomationModal = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isAutomating
+                        ) {
+                            if (isAutomating) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Consultando Abas na SEFAZ...")
+                            } else {
+                                Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Obter Dados Completos em Abas")
                             }
-                            showAutomationModal = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isAutomating
-                    ) {
-                        if (isAutomating) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Consultando Abas na SEFAZ...")
-                        } else {
-                            Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Obter Dados Completos em Abas")
                         }
                     }
                 }

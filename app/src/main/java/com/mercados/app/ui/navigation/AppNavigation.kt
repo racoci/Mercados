@@ -100,8 +100,8 @@ fun AppNavigation(
             composable(Screen.ScanImport.route) {
                 ScanImportScreen(
                     viewModel = scanImportViewModel,
-                    onReceiptImported = { receiptId ->
-                        navController.navigate("receipt_detail/$receiptId")
+                    onReceiptImported = { receiptId, autoEnrich ->
+                        navController.navigate("receipt_detail/$receiptId?autoEnrich=$autoEnrich")
                     }
                 )
             }
@@ -119,14 +119,19 @@ fun AppNavigation(
             }
 
             composable(
-                route = "receipt_detail/{receiptId}",
-                arguments = listOf(navArgument("receiptId") { type = NavType.LongType })
+                route = "receipt_detail/{receiptId}?autoEnrich={autoEnrich}",
+                arguments = listOf(
+                    navArgument("receiptId") { type = NavType.LongType },
+                    navArgument("autoEnrich") { type = NavType.BoolType; defaultValue = false }
+                )
             ) { backStackEntry ->
                 val receiptId = backStackEntry.arguments?.getLong("receiptId") ?: 0L
+                val autoEnrich = backStackEntry.arguments?.getBoolean("autoEnrich") ?: false
                 ReceiptDetailScreen(
                     receiptId = receiptId,
                     repository = app.receiptRepository,
-                    onBackClick = { navController.popBackStack() }
+                    onBackClick = { navController.popBackStack() },
+                    initialAutoStartEnrichment = autoEnrich
                 )
             }
         }

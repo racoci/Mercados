@@ -91,7 +91,7 @@ Data/Hora: 02/12/2026 20:34"""
 @Composable
 fun ScanImportScreen(
     viewModel: ScanImportViewModel,
-    onReceiptImported: (Long) -> Unit
+    onReceiptImported: (Long, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -239,7 +239,7 @@ fun ScanImportScreen(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = {
-                                onReceiptImported(state.receiptId)
+                                onReceiptImported(state.receiptId, state.autoEnrich)
                                 viewModel.resetState()
                             }) {
                                 Text("Ver Detalhes da Nota")
