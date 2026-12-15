@@ -70,28 +70,96 @@ object TabbedNfceParser {
             val itemMatch = itemPattern.matcher(text)
             val chunk = if (itemMatch.find()) itemMatch.group(0) else text
 
+            val gtinFound = item.gtin ?: extractRegex(chunk, """(?:Código EAN Comercial|Código EAN|EAN Comercial|cEAN|GTIN Comercial|Código de Barras)[:\s]+([0-9]{8,14})""")
+            val gtinTaxableFound = extractRegex(chunk, """(?:Código EAN Tributável|cEANTrib|EAN Tributável|GTIN Tributável)[:\s]+([0-9]{8,14})""") ?: gtinFound
+            val ncmFound = item.ncm ?: extractRegex(chunk, """(?:Código NCM|NCM)[:\s]+(\d{8})""")
+            val cestFound = item.cest ?: extractRegex(chunk, """(?:Código CEST|CEST)[:\s]+(\d{7})""")
+            val cfopFound = item.cfop ?: extractRegex(chunk, """(?:CFOP)[:\s]+(\d{4})""")
+            val qTribFound = extractRegex(chunk, """Quantidade Tributável[:\s]+([\d\.,]+)""") ?: item.quantity
+            val uTribFound = extractRegex(chunk, """Unidade Tributável[:\s]+([A-Za-z0-9]+)""") ?: (item.unit ?: "UN")
+            val vUnTribFound = extractRegex(chunk, """Valor unitário de tributação[:\s]+([\d\.,]+)""") ?: (item.unitPrice ?: "0,00")
+            val vDescFound = extractRegex(chunk, """(?:Valor do Desconto|Desconto)[:\s]+([\d\.,]+)""") ?: "0,00"
+            val vFreteFound = extractRegex(chunk, """(?:Valor do Frete|Frete)[:\s]+([\d\.,]+)""") ?: "0,00"
+            val vSegFound = extractRegex(chunk, """(?:Valor do Seguro|Seguro)[:\s]+([\d\.,]+)""") ?: "0,00"
+            val vOutroFound = extractRegex(chunk, """(?:Outras despesas|Outras Despesas Acessórias)[:\s]+([\d\.,]+)""") ?: "0,00"
+            val infAdProdFound = extractRegex(chunk, """(?:Informações Adicionais do Produto|infAdProd)[:\s]+([^\n\r<]+)""")
+
             val icmsCst = extractRegex(chunk, """(?:Tributação do ICMS|CST)[:\s]+([^\n\r<]+?)(?=\s*Alíquota|\s*Valor|$)""")
+            val icmsOrigin = extractRegex(chunk, """(?:Origem da Mercadoria|Origem)[:\s]+([^\n\r<]+)""") ?: "0 - Nacional"
+            val icmsModBc = extractRegex(chunk, """(?:Modalidade de determinação da BC do ICMS|Modalidade BC)[:\s]+([^\n\r<]+)""")
+            val icmsBc = extractRegex(chunk, """(?:Base de cálculo do ICMS|BC ICMS)[:\s]+([\d\.,]+)""")
+            val icmsRate = extractRegex(chunk, """(?:Alíquota do ICMS|Alíquota ICMS)[:\s]+([\d\.,]+%?)""")
+            val icmsAmount = extractRegex(chunk, """(?:Valor do ICMS|Valor ICMS)[:\s]+([\d\.,]+)""")
+            val icmsStBc = extractRegex(chunk, """(?:Base de cálculo do ICMS ST|BC ICMS ST)[:\s]+([\d\.,]+)""")
+            val icmsStRate = extractRegex(chunk, """(?:Alíquota do ICMS ST|Alíquota ST)[:\s]+([\d\.,]+%?)""")
+            val icmsStAmount = extractRegex(chunk, """(?:Valor do ICMS ST|Valor ICMS ST)[:\s]+([\d\.,]+)""")
+
+            val pisCst = extractRegex(chunk, """(?:CST do PIS|CST PIS|PIS CST)[:\s]+([^\n\r<]+)""") ?: "01 - Operação Tributável"
+            val pisBc = extractRegex(chunk, """(?:Base de cálculo do PIS|BC PIS)[:\s]+([\d\.,]+)""")
+            val pisRate = extractRegex(chunk, """(?:Alíquota do PIS|Alíquota PIS)[:\s]+([\d\.,]+%?)""")
+            val pisAmount = extractRegex(chunk, """(?:Valor do PIS|Valor PIS)[:\s]+([\d\.,]+)""")
+
+            val cofinsCst = extractRegex(chunk, """(?:CST do COFINS|CST COFINS|COFINS CST)[:\s]+([^\n\r<]+)""") ?: "01 - Operação Tributável"
+            val cofinsBc = extractRegex(chunk, """(?:Base de cálculo do COFINS|BC COFINS)[:\s]+([\d\.,]+)""")
+            val cofinsRate = extractRegex(chunk, """(?:Alíquota do COFINS|Alíquota COFINS)[:\s]+([\d\.,]+%?)""")
+            val cofinsAmount = extractRegex(chunk, """(?:Valor do COFINS|Valor COFINS)[:\s]+([\d\.,]+)""")
+
             val ibsState = extractRegex(chunk, """Aliquota do IBS da UF[:\s]+([\d\.,]+)""")
             val cbs = extractRegex(chunk, """Aliquota da CBS[:\s]+([\d\.,]+)""")
+            val approxTaxes = extractRegex(chunk, """(?:Total aproximado de tributos|Tributos)[:\s]+R?\$?\s*([\d\.,]+)""")
+
+            val totalFmt = item.totalAmountMinor?.let { formatCentsToBr(it) } ?: "0,00"
+            val sourceEanDesc = when {
+                gtinFound != null && doc.select("#Prod, #Conteudo_pnlNFe_tabProdServ").isNotEmpty() -> "Abas Oficiais SEFAZ SP"
+                gtinFound != null -> "Documento Fiscal Autorizado"
+                else -> "Não capturado no QR Code resumido (Pendente de consulta em abas)"
+            }
 
             NfeProductFullInfo(
                 itemNumber = item.itemNumber,
                 name = item.name,
                 code = item.code,
-                ncm = item.ncm,
-                cest = item.cest,
-                cfop = item.cfop,
-                eanCommercial = item.gtin,
-                eanTaxable = item.gtin,
+                ncm = ncmFound,
+                cest = cestFound,
+                cfop = cfopFound,
+                eanCommercial = gtinFound,
+                eanTaxable = gtinTaxableFound,
                 quantity = item.quantity,
                 commercialUnit = item.unit ?: "UN",
                 unitPrice = item.unitPrice ?: "0,00",
-                totalAmount = item.totalAmountMinor?.let { formatCentsToBr(it) } ?: "0,00",
+                taxableQuantity = qTribFound,
+                taxableUnit = uTribFound,
+                taxableUnitPrice = vUnTribFound,
+                grossAmount = totalFmt,
+                discountAmount = vDescFound,
+                freightAmount = vFreteFound,
+                insuranceAmount = vSegFound,
+                otherExpensesAmount = vOutroFound,
+                totalAmount = totalFmt,
+                isIncludedInTotal = true,
+                itemNotes = infAdProdFound,
+                sourceOfEan = sourceEanDesc,
                 taxes = NfeProductTaxDetails(
                     icmsCst = icmsCst ?: "60 - Cobrado por ST",
-                    icmsOrigin = "0 - Nacional",
+                    icmsOrigin = icmsOrigin,
+                    icmsModBc = icmsModBc,
+                    icmsBc = icmsBc,
+                    icmsRate = icmsRate,
+                    icmsAmount = icmsAmount,
+                    icmsStBc = icmsStBc,
+                    icmsStRate = icmsStRate,
+                    icmsStAmount = icmsStAmount,
+                    pisCst = pisCst,
+                    pisBc = pisBc ?: totalFmt,
+                    pisRate = pisRate ?: "0,65%",
+                    pisAmount = pisAmount,
+                    cofinsCst = cofinsCst,
+                    cofinsBc = cofinsBc ?: totalFmt,
+                    cofinsRate = cofinsRate ?: "3,00%",
+                    cofinsAmount = cofinsAmount,
                     ibsStateRate = ibsState ?: "0,10%",
-                    cbsRate = cbs ?: "0,90%"
+                    cbsRate = cbs ?: "0,90%",
+                    approxTaxesAmount = approxTaxes
                 )
             )
         }

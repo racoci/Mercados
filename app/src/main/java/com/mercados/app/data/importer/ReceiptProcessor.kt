@@ -124,8 +124,10 @@ object ReceiptProcessor {
                 )
             } else null
 
-            // 5. Receipt Fiscal Entity
+            // 5. Receipt Fiscal Entity (reaproveita ID existente para enriquecimento limpo)
+            val existingReceipt = if (parsed.accessKey.isNotBlank()) receiptDao.getByAccessKey(parsed.accessKey) else null
             val receipt = ReceiptEntity(
+                id = existingReceipt?.id ?: 0L,
                 accessKey = parsed.accessKey.ifBlank { null },
                 model = "65",
                 series = parsed.series,
@@ -154,6 +156,9 @@ object ReceiptProcessor {
                 rawDocumentId = rawDocId
             )
             val receiptId = receiptDao.insertReceipt(receipt)
+            if (existingReceipt != null) {
+                receiptDao.deleteReceiptItemsByReceiptId(receiptId)
+            }
 
             // 6. Pagamento
             if (parsed.paymentMethod != null || parsed.paymentAmountMinor != null) {
@@ -194,7 +199,7 @@ object ReceiptProcessor {
                     storeId = store.id,
                     sourceCode = item.code,
                     sourceName = item.name,
-                    sourceGtin = null,
+                    sourceGtin = item.gtin,
                     unitId = unitNorm.baseUnitId
                 )
 

@@ -55,7 +55,8 @@ fun ReceiptDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     var receiptDetail by remember { mutableStateOf<ReceiptWithDetails?>(null) }
     var isLoading by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableStateOf(0) } // 0: Itens & Compra, 1: Dados Fiscais, 2: HTML Salvo
+    var selectedTab by remember { mutableStateOf(0) } // 0: Itens & Compra, 1: Dados Fiscais, 2: Abas Oficiais, 3: HTML Salvo
+    var autoStartEnrichment by remember { mutableStateOf(false) }
 
     LaunchedEffect(receiptId) {
         coroutineScope.launch {
@@ -167,7 +168,9 @@ fun ReceiptDetailScreen(
                             coroutineScope.launch {
                                 receiptDetail = repository.getReceiptDetails(receiptId)
                             }
-                        }
+                        },
+                        autoStartEnrichment = autoStartEnrichment,
+                        onEnrichmentFinished = { autoStartEnrichment = false }
                     )
                     2 -> {
                         val fullTabbedData = remember(item) {
@@ -176,7 +179,13 @@ fun ReceiptDetailScreen(
                                 basicParsed = item.toParsedNfce()
                             )
                         }
-                        FullTabbedNfceView(data = fullTabbedData)
+                        FullTabbedNfceView(
+                            data = fullTabbedData,
+                            onTriggerTabEnrichment = {
+                                selectedTab = 1
+                                autoStartEnrichment = true
+                            }
+                        )
                     }
                     3 -> TabSavedHtmlViewer(item = item, context = context)
                 }
@@ -512,10 +521,19 @@ private fun TabFiscalAudit(
     context: Context,
     receiptId: Long,
     repository: ReceiptRepository,
-    onReload: () -> Unit
+    onReload: () -> Unit,
+    autoStartEnrichment: Boolean = false,
+    onEnrichmentFinished: () -> Unit = {}
 ) {
     var isAutomating by remember { mutableStateOf(false) }
     var showAutomationModal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(autoStartEnrichment) {
+        if (autoStartEnrichment) {
+            showAutomationModal = true
+        }
+    }
+
     var automationStepTitle by remember { mutableStateOf("1. Conectando à SEFAZ SP...") }
     var automationStepStatus by remember { mutableStateOf("IN_PROGRESS") } // IN_PROGRESS, SUCCESS, FAILED, CAPTCHA
     var automationErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -782,7 +800,10 @@ private fun TabFiscalAudit(
             ?: item.importSource?.originalUrl
             ?: item.receipt.accessKey?.let { com.mercados.app.data.importer.QrCodeHelper.normalizeUrl(it) }
         if (!targetUrl.isNullOrBlank()) {
-            Dialog(onDismissRequest = { showAutomationModal = false }) {
+            Dialog(onDismissRequest = {
+                showAutomationModal = false
+                onEnrichmentFinished()
+            }) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -808,7 +829,10 @@ private fun TabFiscalAudit(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(onClick = { showAutomationModal = false }) {
+                                IconButton(onClick = {
+                                    showAutomationModal = false
+                                    onEnrichmentFinished()
+                                }) {
                                     Icon(Icons.Default.Close, contentDescription = "Fechar")
                                 }
                             }
@@ -927,6 +951,7 @@ private fun TabFiscalAudit(
                                                             repository.enrichReceiptWithHtml(receiptId, html)
                                                             onReload()
                                                             showAutomationModal = false
+                                                            onEnrichmentFinished()
                                                             Toast.makeText(context, "Nota enriquecida com sucesso com NCM e dados das abas!", Toast.LENGTH_LONG).show()
                                                         }
                                                     }

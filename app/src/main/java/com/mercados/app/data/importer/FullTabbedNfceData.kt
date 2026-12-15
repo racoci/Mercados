@@ -60,24 +60,48 @@ data class NfeProductFullInfo(
     val quantity: String = "1",
     val commercialUnit: String = "UN",
     val unitPrice: String = "0,00",
+    val taxableQuantity: String = "1",
+    val taxableUnit: String = "UN",
+    val taxableUnitPrice: String = "0,00",
+    val grossAmount: String = "0,00",
+    val discountAmount: String = "0,00",
+    val freightAmount: String = "0,00",
+    val insuranceAmount: String = "0,00",
+    val otherExpensesAmount: String = "0,00",
     val totalAmount: String = "0,00",
+    val isIncludedInTotal: Boolean = true,
+    val itemNotes: String? = null,
+    val sourceOfEan: String? = null,
     val taxes: NfeProductTaxDetails = NfeProductTaxDetails()
 )
 
 data class NfeProductTaxDetails(
     val icmsCst: String? = null,
     val icmsOrigin: String? = "0 - Nacional",
+    val icmsModBc: String? = null,
     val icmsBc: String? = null,
     val icmsRate: String? = null,
     val icmsAmount: String? = null,
+    val icmsStBc: String? = null,
+    val icmsStRate: String? = null,
+    val icmsStAmount: String? = null,
+    val icmsStRetBc: String? = null,
+    val icmsStRetAmount: String? = null,
+    val pisCst: String? = null,
+    val pisBc: String? = null,
+    val pisRate: String? = null,
+    val pisAmount: String? = null,
+    val cofinsCst: String? = null,
+    val cofinsBc: String? = null,
+    val cofinsRate: String? = null,
+    val cofinsAmount: String? = null,
     val ibsStateRate: String? = null,
     val ibsStateAmount: String? = null,
     val ibsCityRate: String? = null,
     val ibsCityAmount: String? = null,
     val cbsRate: String? = null,
     val cbsAmount: String? = null,
-    val pisRate: String? = null,
-    val cofinsRate: String? = null
+    val approxTaxesAmount: String? = null
 )
 
 data class NfeTotalsInfo(
