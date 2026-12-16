@@ -66,8 +66,9 @@ object HtmlReceiptParser {
         val consumerName = rawConsumerName?.takeIf {
             it.isNotBlank() && !it.startsWith("Informações", ignoreCase = true)
         }?.trim()
-        // 5. Itens da Nota
-        val items = extractItems(doc, plainText)
+        // 5. Itens da Nota (prioriza extração rica de abas completas com NCM, CFOP, EAN e CEST)
+        val fullTabsItems = extractItemsFromFullTabs(doc)
+        val items = if (fullTabsItems.isNotEmpty()) fullTabsItems else extractItems(doc, plainText)
 
         // 6. Totais e Pagamentos
         val totalQtyStr = extractPattern(plainText, """Qtd\.\s*total\s*de\s*itens\s*:\s*(\d+)""")
@@ -314,8 +315,11 @@ object HtmlReceiptParser {
         val items = mutableListOf<ParsedItem>()
         val prodContainer = doc.select("#Prod, #Conteudo_pnlNFe_tabProdServ, #Conteudo_pnlNFe_body").firstOrNull() ?: return items
 
-        // Localiza as tabelas ou blocos de produtos na aba de Produtos
-        val itemBlocks = prodContainer.select("tr[id*='Item'], table.tabela_prod tr, fieldset:has(legend:contains(DADOS DOS PRODUTOS)), tr:has(span:contains(Código do Produto))")
+        // Localiza as seções ou blocos de cada produto na aba de Produtos
+        var itemBlocks = prodContainer.select(".prod-item")
+        if (itemBlocks.isEmpty()) {
+            itemBlocks = prodContainer.select("tr[id*='Item'], tr[id*='item'], table.tabela_prod tr, tr:has(span:contains(Código do Produto)), tr:has(span:contains(Código)), fieldset:has(legend:contains(DADOS DOS PRODUTOS))")
+        }
 
         if (itemBlocks.isEmpty()) {
             // Tenta busca por seções de produto baseadas em tabelas com colunas de Descrição
@@ -353,11 +357,11 @@ object HtmlReceiptParser {
             val name = nameMatch?.groupValues?.get(1)?.trim() ?: block.select(".txtTit, .prod-nome").text().trim()
 
             if (name.isNotBlank()) {
-                val code = Regex("""Código do Produto[:\s]+([^\s]+)""").find(blockText)?.groupValues?.get(1)
-                val ncm = Regex("""Código NCM[:\s]+(\d{8})""").find(blockText)?.groupValues?.get(1)
-                val cest = Regex("""Código CEST[:\s]+(\d{7})""").find(blockText)?.groupValues?.get(1)
-                val cfop = Regex("""CFOP[:\s]+(\d{4})""").find(blockText)?.groupValues?.get(1)
-                val gtin = Regex("""Código EAN Comercial[:\s]+([0-9]{8,14})""").find(blockText)?.groupValues?.get(1)
+                val code = Regex("""(?:Código do Produto|Código)[:\s]+([^\s]+)""").find(blockText)?.groupValues?.get(1)
+                val ncm = Regex("""(?:Código NCM|NCM)[:\s]+(\d{8})""").find(blockText)?.groupValues?.get(1)
+                val cest = Regex("""(?:Código CEST|CEST)[:\s]+(\d{7})""").find(blockText)?.groupValues?.get(1)
+                val cfop = Regex("""(?:CFOP)[:\s]+(\d{4})""").find(blockText)?.groupValues?.get(1)
+                val gtin = Regex("""(?:Código EAN Comercial|Código EAN|EAN Comercial|cEAN|GTIN Comercial|Código de Barras)[:\s]+([0-9]{8,14})""").find(blockText)?.groupValues?.get(1)
                 val qty = Regex("""Quantidade Comercial[:\s]+([\d\.,]+)""").find(blockText)?.groupValues?.get(1) ?: "1"
                 val unit = Regex("""Unidade Comercial[:\s]+([A-Za-z0-9]+)""").find(blockText)?.groupValues?.get(1) ?: "UN"
                 val price = Regex("""Valor unitário de comercialização[:\s]+([\d\.,]+)""").find(blockText)?.groupValues?.get(1) ?: "0"
@@ -385,6 +389,19 @@ object HtmlReceiptParser {
     }
 
     private fun extractPayment(plainText: String, totalMinor: Long?): Pair<String?, Long?> {
+        // Formato 1: Abas Oficiais da SEFAZ (Forma de pagamento: Cartão de Crédito Valor pago R$: 12,56)
+        val p1 = Pattern.compile("""Forma de pagamento[:\s]+([A-Za-zÀ-ÖØ-öø-ÿ\s]+?)(?=\s*Valor\s*pago|\s*R\$|$)""", Pattern.CASE_INSENSITIVE)
+        val m1 = p1.matcher(plainText)
+        if (m1.find()) {
+            val method = m1.group(1).trim()
+            if (method.isNotBlank() && !method.startsWith("Valor", ignoreCase = true)) {
+                val valMatcher = Pattern.compile("""Valor\s*pago\s*R\$?[:\s]*([\d\.,]+)""", Pattern.CASE_INSENSITIVE).matcher(plainText)
+                val amount = if (valMatcher.find()) parseCurrencyToMinor(valMatcher.group(1)) else totalMinor
+                return Pair(method, amount)
+            }
+        }
+
+        // Formato 2: Cupom resumido (Forma de pagamento: Valor pago R$: Cartão de Crédito183,87)
         val pattern = Pattern.compile(
             """Forma de pagamento:\s*Valor pago R\$:\s*([A-Za-zÀ-ÖØ-öø-ÿ\s]+?)\s*([\d\.,]+)"""
         )

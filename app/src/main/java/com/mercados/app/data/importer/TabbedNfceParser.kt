@@ -16,7 +16,8 @@ object TabbedNfceParser {
 
         // 1. Aba Geral (NF-e)
         val digestValue = extractField(doc, text, "Digest Value da NF-e", "Digest Value")
-        val operationNature = extractField(doc, text, "Natureza da Operação", "Natureza") ?: "VENDA DE MERCADORIAS"
+        val operationNature = extractRegex(text, """Natureza da Operação[:\s]+([A-Za-zÀ-ÖØ-öø-ÿ\s]+?)(?=\s*(?:Tipo|Finalidade|Processo|Versão)|${'$'})""")?.trim()
+            ?: "VENDA DE MERCADORIAS"
         val operationType = extractField(doc, text, "Tipo da Operação", "Tipo de Operação") ?: "1 - Saída"
         val purpose = extractField(doc, text, "Finalidade") ?: "1 - Normal"
         val municipalityCode = extractField(doc, text, "Código do Município de Ocorrência do Fato Gerador") ?: "3519055"
@@ -51,9 +52,12 @@ object TabbedNfceParser {
         )
 
         // 3. Aba Destinatário
-        val consumerType = extractField(doc, text, "Consumidor final") ?: "1 - Consumidor final"
-        val operationDest = extractField(doc, text, "Destino da operação") ?: "1 - Operação Interna"
-        val buyerPres = extractField(doc, text, "Presença do Comprador") ?: "1 - Operação presencial"
+        val consumerType = extractRegex(text, """Consumidor final[:\s]+(\d+\s*-\s*[A-Za-zÀ-ÖØ-öø-ÿ\s]+?)(?=\s*(?:Destino|Presença)|${'$'})""")?.trim()
+            ?: "1 - Consumidor final"
+        val operationDest = extractRegex(text, """Destino da operação[:\s]+(\d+\s*-\s*[A-Za-zÀ-ÖØ-öø-ÿ\s]+?)(?=\s*(?:Consumidor|Presença)|${'$'})""")?.trim()
+            ?: "1 - Operação Interna"
+        val buyerPres = extractRegex(text, """Presença do Comprador[:\s]+(\d+\s*-\s*[A-Za-zÀ-ÖØ-öø-ÿ\s]+?)(?=\s*(?:Consumidor|Destino)|${'$'})""")?.trim()
+            ?: "1 - Operação presencial"
 
         val recipient = NfeRecipientInfo(
             taxId = parsed.consumerTaxId ?: "Consumidor não identificado",

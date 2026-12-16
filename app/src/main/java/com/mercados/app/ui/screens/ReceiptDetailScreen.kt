@@ -1078,8 +1078,12 @@ private fun TabFiscalAudit(
                                                                     );
                                                                     try {
                                                                         tab.click();
+                                                                        tab.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                                                                        if (window.${'$'}find && window.${'$'}find('Conteudo_pnlNFe')) {
+                                                                            window.${'$'}find('Conteudo_pnlNFe').set_activeTabIndex(i);
+                                                                        }
                                                                     } catch(e) {}
-                                                                    await sleep(650);
+                                                                    await sleep(750);
 
                                                                     // Na aba de Produtos ou Serviços, expande os detalhes fiscais de todos os itens
                                                                     if (tab.id.includes('tabProdServ') || title.toLowerCase().includes('produto')) {
@@ -1094,11 +1098,11 @@ private fun TabFiscalAudit(
                                                                             try {
                                                                                 if (btnExp.value && (btnExp.value.includes('Voltar') || btnExp.value.includes('Nova Consulta'))) continue;
                                                                                 btnExp.click();
+                                                                                btnExp.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
                                                                             } catch(e) {}
                                                                         }
-                                                                        await sleep(800);
+                                                                        await sleep(1000);
                                                                     }
-                                                                }
 
                                                                 // Todas as abas navegadas e produtos expandidos
                                                                 AndroidAutomation.onStepUpdate(
