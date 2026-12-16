@@ -69,8 +69,8 @@ fun ReceiptDetailScreen(
 
     LaunchedEffect(item) {
         if (autoStartEnrichment && item != null) {
-            val hasMissingEan = item.items.any { it.sourceGtin.isNullOrBlank() }
-            if (!hasMissingEan) {
+            val isFullyEnriched = item.items.isNotEmpty() && item.items.any { !it.sourceNcm.isNullOrBlank() || !it.sourceGtin.isNullOrBlank() }
+            if (isFullyEnriched) {
                 autoStartEnrichment = false
                 selectedTab = 0
             }
@@ -555,9 +555,9 @@ private fun TabFiscalAudit(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 0. Card de Enriquecimento Automatizado de Abas
-        val hasMissingEan = item.items.any { it.sourceGtin.isNullOrBlank() }
-        if (hasMissingEan) {
+        // 0. Card de Enriquecimento Automatizado de Abas (aparece apenas se a nota ainda não possuir NCM/GTIN das abas)
+        val isFullyEnriched = item.items.isNotEmpty() && item.items.any { !it.sourceNcm.isNullOrBlank() || !it.sourceGtin.isNullOrBlank() }
+        if (!isFullyEnriched) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -959,14 +959,23 @@ private fun TabFiscalAudit(
                                                 @android.webkit.JavascriptInterface
                                                 fun onHtmlReady(html: String) {
                                                     post {
-                                                        automationStepTitle = "Abas extraídas com sucesso!"
-                                                        automationStepStatus = "SUCCESS"
+                                                        automationStepTitle = "Salvando dados de todas as abas..."
+                                                        automationStepStatus = "IN_PROGRESS"
                                                         coroutineScope.launch {
-                                                            repository.enrichReceiptWithHtml(receiptId, html)
-                                                            onReload()
-                                                            showAutomationModal = false
-                                                            onEnrichmentFinished()
-                                                            Toast.makeText(context, "Nota enriquecida com sucesso com NCM e dados das abas!", Toast.LENGTH_LONG).show()
+                                                            try {
+                                                                repository.enrichReceiptWithHtml(receiptId, html)
+                                                                onReload()
+                                                                automationStepTitle = "Abas e produtos extraídos com sucesso!"
+                                                                automationStepStatus = "SUCCESS"
+                                                                showAutomationModal = false
+                                                                onEnrichmentFinished()
+                                                                Toast.makeText(context, "Nota enriquecida com sucesso com dados completos de todas as abas!", Toast.LENGTH_LONG).show()
+                                                            } catch (e: Exception) {
+                                                                automationStepTitle = "Erro ao salvar dados: ${e.message}"
+                                                                automationStepStatus = "FAILED"
+                                                                automationErrorMessage = e.message
+                                                                automationUserActionHint = "Tente novamente ou verifique os logs."
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -976,8 +985,12 @@ private fun TabFiscalAudit(
                                                 override fun onPageFinished(view: WebView?, url: String?) {
                                                     super.onPageFinished(view, url)
                                                     val jsScript = """
-                                                        (function() {
-                                                            if (window.__extractedDone) return;
+                                                        (async function() {
+                                                            if (window.__extractedDone || window.__tabNavigating) return;
+
+                                                            function sleep(ms) {
+                                                                return new Promise(resolve => setTimeout(resolve, ms));
+                                                            }
 
                                                             // 1. Verifica se houve bloqueio WAF da SEFAZ (Request Rejected)
                                                             if (document.body && document.body.innerText && document.body.innerText.includes('The requested URL was rejected')) {
@@ -1002,37 +1015,101 @@ private fun TabFiscalAudit(
                                                                 return;
                                                             }
 
-                                                            // 3. Verifica se as abas já estão carregadas no DOM
-                                                            const hasAbas = document.querySelector('#Prod, #Conteudo_pnlNFe_tabProdServ');
-                                                            if (hasAbas) {
+                                                            // 3. Se estiver na página de consulta resumida com o botão de abas
+                                                            const btn = document.getElementById('btnVisualizarAbas');
+                                                            if (btn && !window.__clickedAbas) {
                                                                 AndroidAutomation.onStepUpdate(
-                                                                    'Passo 4: Abas completas detectadas! Lendo NCM, CFOP e GTIN...',
+                                                                    'Passo 2: Abrindo consulta completa em abas...',
+                                                                    'IN_PROGRESS',
+                                                                    null,
+                                                                    'Aguarde a transição para a visualização em abas.'
+                                                                );
+                                                                window.__clickedAbas = true;
+                                                                await sleep(1000);
+                                                                try {
+                                                                    btn.click();
+                                                                } catch(e) {
+                                                                    console.error(e);
+                                                                }
+                                                                return;
+                                                            }
+
+                                                            // 4. Se as abas já estiverem no DOM, navega ABA POR ABA para garantir que o Ajax da SEFAZ carregue tudo!
+                                                            const tabContainer = document.querySelector('#Prod, #Conteudo_pnlNFe_tabProdServ, #Conteudo_pnlNFe, .ajax__tab_container');
+                                                            if (tabContainer && !window.__tabNavigating) {
+                                                                window.__tabNavigating = true;
+                                                                AndroidAutomation.onStepUpdate(
+                                                                    'Iniciando navegação sequencial aba por aba da SEFAZ...',
                                                                     'IN_PROGRESS',
                                                                     null,
                                                                     null
                                                                 );
-                                                                window.__extractedDone = true;
-                                                                AndroidAutomation.onHtmlReady(document.documentElement.outerHTML);
-                                                                return;
-                                                            }
 
-                                                            // 4. Se estiver na página de consulta resumida com o botão de abas
-                                                            const btn = document.getElementById('btnVisualizarAbas');
-                                                            if (btn && !window.__clickedAbas) {
-                                                                AndroidAutomation.onStepUpdate(
-                                                                    'Passo 2: Disparando clique em \"Visualizar em Abas\"...',
-                                                                    'IN_PROGRESS',
-                                                                    null,
-                                                                    'Aguarde o carregamento ou toque diretamente no botão azul abaixo se preferir.'
-                                                                );
-                                                                window.__clickedAbas = true;
-                                                                setTimeout(function() {
+                                                                // IDs padrão das abas oficiais do AjaxControlToolkit da SEFAZ SP
+                                                                const tabIds = [
+                                                                    '__tab_Conteudo_pnlNFe_tabNFe',
+                                                                    '__tab_Conteudo_pnlNFe_tabEmitente',
+                                                                    '__tab_Conteudo_pnlNFe_tabDestinatario',
+                                                                    '__tab_Conteudo_pnlNFe_tabProdServ',
+                                                                    '__tab_Conteudo_pnlNFe_tabTotais',
+                                                                    '__tab_Conteudo_pnlNFe_tabTransporte',
+                                                                    '__tab_Conteudo_pnlNFe_tabCobranca',
+                                                                    '__tab_Conteudo_pnlNFe_tabInfAdic'
+                                                                ];
+
+                                                                const tabElements = [];
+                                                                for (let id of tabIds) {
+                                                                    const el = document.getElementById(id);
+                                                                    if (el) tabElements.push(el);
+                                                                }
+
+                                                                if (tabElements.length === 0) {
+                                                                    document.querySelectorAll('.ajax__tab_tab, [id*=\"__tab_Conteudo_pnlNFe_\"]').forEach(e => tabElements.push(e));
+                                                                }
+
+                                                                for (let i = 0; i < tabElements.length; i++) {
+                                                                    const tab = tabElements[i];
+                                                                    const title = tab.innerText.trim() || `Aba ${'$'}{i+1}`;
+                                                                    AndroidAutomation.onStepUpdate(
+                                                                        `Navegando: Aba ${'$'}{title} (${'$'}{i+1}/${'$'}{tabElements.length})...`,
+                                                                        'IN_PROGRESS',
+                                                                        null,
+                                                                        null
+                                                                    );
                                                                     try {
-                                                                        btn.click();
-                                                                    } catch(e) {
-                                                                        console.error(e);
+                                                                        tab.click();
+                                                                    } catch(e) {}
+                                                                    await sleep(650);
+
+                                                                    // Na aba de Produtos ou Serviços, expande os detalhes fiscais de todos os itens
+                                                                    if (tab.id.includes('tabProdServ') || title.toLowerCase().includes('produto')) {
+                                                                        AndroidAutomation.onStepUpdate(
+                                                                            'Expandindo detalhes de todos os produtos (NCM, CFOP, EAN)...',
+                                                                            'IN_PROGRESS',
+                                                                            null,
+                                                                            null
+                                                                        );
+                                                                        const expandables = document.querySelectorAll('#Conteudo_pnlNFe_tabProdServ input[type=\"button\"], #Conteudo_pnlNFe_tabProdServ a, [id*=\"btnDetalhe\"], [id*=\"btnExpandir\"], .prod-item, table.tabela_prod tr');
+                                                                        for (let btnExp of expandables) {
+                                                                            try {
+                                                                                if (btnExp.value && (btnExp.value.includes('Voltar') || btnExp.value.includes('Nova Consulta'))) continue;
+                                                                                btnExp.click();
+                                                                            } catch(e) {}
+                                                                        }
+                                                                        await sleep(800);
                                                                     }
-                                                                }, 1200);
+                                                                }
+
+                                                                // Todas as abas navegadas e produtos expandidos
+                                                                AndroidAutomation.onStepUpdate(
+                                                                    'Todas as abas navegadas e dados coletados com sucesso!',
+                                                                    'SUCCESS',
+                                                                    null,
+                                                                    null
+                                                                );
+                                                                window.__extractedDone = true;
+                                                                await sleep(400);
+                                                                AndroidAutomation.onHtmlReady(document.documentElement.outerHTML);
                                                             }
                                                         })();
                                                     """.trimIndent()

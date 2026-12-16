@@ -227,11 +227,12 @@ private fun TabNfeProducts(
     context: Context,
     onTriggerTabEnrichment: (() -> Unit)? = null
 ) {
-    val hasMissingEan = products.any { it.eanCommercial.isNullOrBlank() }
+    val isFullyEnriched = products.isNotEmpty() && products.any { !it.ncm.isNullOrBlank() || !it.eanCommercial.isNullOrBlank() }
+    val needsEnrichment = !isFullyEnriched
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Banner de Alerta quando EAN / NCM ainda não foram capturados das abas
-        if (hasMissingEan) {
+        // Banner de Alerta quando a nota ainda não foi enriquecida nas abas (some se já tiver NCM ou EAN)
+        if (needsEnrichment) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
